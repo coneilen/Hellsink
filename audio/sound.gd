@@ -233,9 +233,9 @@ func _build_effects() -> void:
 	_store("dash", s, -6.5, 0.07)
 
 	s = _buffer(0.32)
-	_noise(s, 1.95, 0.092, 0.88)
-	_metal(s, 787.0, 0.55, 0.24)
-	_tone(s, 105.0, 0.75, 0.12, 133.0)
+	_noise(s, 1.35, 0.072, 0.78)
+	_tone(s, 87.0, 1.3, 0.13, 218.0, 0.009)
+	_wet_tail(s, 9, 0.092)
 	_store("impact", s, -9.0, 0.19)
 
 	s = _buffer(0.45)
@@ -244,10 +244,11 @@ func _build_effects() -> void:
 	_noise(s, 2.45, 0.28, 0.37)
 	_store("hurt", s, -5.0, 0.055)
 
-	s = _buffer(0.52)
-	_tone(s, 43.0, 1.8, 0.38, 94.0, 0.025)
-	_noise(s, 3.2, 0.34, 0.17)
-	_metal(s, 224.0, 0.34, 0.27, 0.042)
+	s = _buffer(0.86)
+	_tone(s, 46.0, 1.82, 0.45, 117.0, 0.031)
+	_noise(s, 3.2, 0.34, 0.19)
+	_noise(s, 2.15, 0.21, 0.43, 0.015, 0.32)
+	_wet_tail(s, 33, 0.59)
 	_store("fall", s, -6.0, 0.07)
 
 	s = _buffer(0.39)
@@ -307,6 +308,14 @@ func _build_effects() -> void:
 	_noise(s, 1.74, 0.59, 0.34, 0.22)
 	_metal(s, 185.0, 0.39, 0.54, 0.24)
 	_store("shift", s, -6.0, 0.03)
+
+
+func _wet_tail(s: PackedFloat32Array, count: int, duration: float) -> void:
+	for i in count:
+		var offset := _rng.randf_range(0.01, duration)
+		var pitch := _rng.randf_range(180.0, 680.0)
+		_tone(s, pitch, 0.32, 0.043, pitch * 0.97, 0.012, 0.002, offset)
+		_noise(s, 0.96, 0.036, 0.67, 0.001, offset)
 
 
 # A damped reflection train. Each return loses more high frequencies.

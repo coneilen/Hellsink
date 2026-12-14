@@ -25,6 +25,12 @@ func _capture() -> void:
 	game.run.pilot.camera.rotation.x = 0.0
 	game.run.pilot.position = Vector3(0.3, 0, -11.7)
 	await _frame("hollow")
+	# Use the actual physical hit path and check that the blood burst renders.
+	var target: CharacterBody3D = game.run.enemies[0]
+	game.run.pilot.camera.look_at(target.global_position + Vector3.UP * 1.38)
+	game.run.pulse_requested = true
+	await _frame("impact")
+	game.run.pilot.camera.rotation = Vector3.ZERO
 	game._set_mode("pause")
 	await _frame("pause")
 	game._set_mode("play")

@@ -7,6 +7,7 @@ const Facility = preload("res://world/facility.gd")
 const Pilot = preload("res://player/pilot.gd")
 const Enemy = preload("res://creatures/enemy.gd")
 const Effects = preload("res://player/effects.gd")
+const Viscera = preload("res://creatures/viscera.gd")
 const Audio = preload("res://audio/sound.gd")
 const BURST_CD := 3.2
 const SHIFT_CD := 12.0
@@ -20,6 +21,7 @@ const WAVES := [
 var facility := Facility.new()
 var pilot := Pilot.new()
 var fx := Effects.new()
+var viscera := Viscera.new()
 var audio := Audio.new()
 var enemies: Array[Enemy] = []
 var orbs: Array[Node3D] = []
@@ -53,6 +55,7 @@ func _ready() -> void:
 	process_mode = PROCESS_MODE_PAUSABLE
 	add_child(facility)
 	add_child(fx)
+	add_child(viscera)
 	add_child(audio)
 	pilot.position = Vector3(0, 0.05, 4.4)
 	add_child(pilot)
@@ -244,7 +247,7 @@ func _spawn(index: int) -> void:
 func _fallen(at: Vector3, enemy: Enemy) -> void:
 	enemies.erase(enemy)
 	kills += 1
-	fx.dissolve(at)
+	viscera.rupture(at, enemy.kind)
 	audio.cue("fall", at)
 	if enemies.is_empty():
 		audio.set_intensity(false)
@@ -303,6 +306,8 @@ func pulse() -> void:
 		end = result.position
 		if result.collider is Enemy:
 			result.collider.take_hit(22)
+			if not result.collider.is_queued_for_deletion():
+				viscera.mist(end, eye.direction_to(end))
 			hit = 1.0
 			audio.cue("impact", end)
 	fx.beam(pilot.pulse_origin(), end, false)
@@ -321,6 +326,8 @@ func burst() -> void:
 		if center.distance_to(at) <= 7.0 and _trace(center, at, 1).is_empty():
 			fx.beam(center, at, true)
 			enemy.take_hit(88)
+			if not enemy.is_queued_for_deletion():
+				viscera.mist(at, center.direction_to(at))
 			hit = 1.0
 	for orb: Node3D in orbs.duplicate():
 		if center.distance_to(orb.position) < 7.0:

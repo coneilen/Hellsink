@@ -8,7 +8,11 @@ An original first-person action game for Apple Silicon, built with Godot 4.8, GD
 | --- | --- |
 | ![Arrival airlock](docs/airlock.jpg) | ![The breach](docs/eclipse.jpg) |
 
-### Dead Shift 0.2 · Blackout
+### Dead Shift 0.3 · Bestiary
+
+![Hollow, Skitter and Cantor in the processing hall](docs/bestiary.jpg)
+
+The Hollow is a horned, hunched brute. The Skitter hunts low to the ground on six legs. The Cantor hangs above the floor with entrails trailing beneath its ribs. All three have separate skeletons, attack poses and hit reactions.
 
 The processing line is running on emergency power. A weak inspection light, failing work lamps and the reactor are the main sources of light. Look for movement beyond the pools of light and listen for the direction of footsteps, scraping metal and breathing.
 
@@ -52,7 +56,7 @@ Run `"$GODOT" --script tests/lighting.gd --fixed-fps 60` to compare the same vie
 
 - `main.gd` owns the title, menus, persisted state and input routing. `run.gd` owns a single mission's progression, encounters and powers.
 - `world/facility.gd` composes the procedural rooms, physics, lighting environment and props. Coordinates are metres, Y up, forward −Z. All mesh and shader generation lives in the individual room scripts.
-- `creatures/` separates movement and encounter behavior from articulated meshes. `player/` contains the pilot and pooled spell effects.
+- `creatures/` contains the rigged GLB models, their animation scripts and the shared flesh shader. [Rebuild the original sculpts](tools/sculpt/README.md) using Python and NumPy. `player/` contains the pilot and pooled spell effects.
 - `audio/` synthesizes the score and spatial effects; `ui/` draws the interface. No external art packs, audio libraries or plugins are required.
 
 Built with [Godot Engine](https://godotengine.org/license/), distributed under the MIT license. See the [engine's third-party notices](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt).

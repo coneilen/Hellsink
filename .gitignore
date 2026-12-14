@@ -4,3 +4,4 @@ builds/
 *.blend[0-9]*
 *.log
 export_credentials.cfg
+__pycache__/

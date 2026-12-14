@@ -3,6 +3,8 @@ shader_type spatial;
 render_mode cull_disabled;
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
 uniform int species;
+uniform int variant_id;
+uniform float frost = 0.0;
 uniform vec4 orbit; // Eye centre and slit slope, mirrored about X.
 uniform mat3 head_frame;
 uniform vec4 response; // Charge, pain, jaw opening, inhalation.
@@ -180,7 +182,7 @@ void fragment() {
 		RIM_TINT = 0.78;
 	} else if (code == 4.0) {
 		pigment = mix(vec3(0.059, 0.044, 0.042), pigment, life);
-		glow = life * (2.6 + 1.9 * reaction.x) * face_detail.z;
+		glow = life * (2.6 + 1.9 * reaction.x) * (variant_id >= 3 ? (0.62 + 0.38 * face_detail.z) : face_detail.z);
 		edge *= life;
 		rough = 0.115;
 		spec = 0.58;
@@ -233,4 +235,7 @@ void fragment() {
 	EMISSION += vec3(1.0, 0.35, 0.22) * (edge * grazing * grazing + 0.17 * reaction.x * rim);
 	EMISSION += vec3(0.71, 0.85, 1.0) * film * (0.054 * rim + 0.14 * catchlight * catchlight);
 	EMISSION += vec3(0.31, 0.019, 0.011) * reaction.y * (0.19 + rim + pigment.r);
+	float ice = frost * life * (0.57 + 0.36 * pores.b);
+	ALBEDO = mix(ALBEDO, vec3(0.34,0.64,0.84), ice);
+	EMISSION += vec3(0.096,0.36,0.74) * ice * (0.53 + rim);
 }

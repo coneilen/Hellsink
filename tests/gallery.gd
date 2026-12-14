@@ -53,14 +53,28 @@ func _setup() -> void:
 			skin.animate(frame / 30.0, 0.5, 0.2, 0.0)
 		await RenderingServer.frame_post_draw
 	_save("gallery")
+	for skin in cast: skin.hide()
+	for kind in range(3, 6):
+		var newcomer := CreatureSkin.new()
+		root.add_child(newcomer)
+		newcomer.position = Vector3((kind - 4) * 2.21, 0, -15.9 if kind != 4 else -15.25)
+		newcomer.rotation.y = PI - (kind - 4) * 0.25 + (0.44 if kind == 4 else 0.0)
+		newcomer.build(kind)
+		cast.append(newcomer)
+	camera.fov = 50
+	for frame in 20:
+		for i in range(3,6): cast[i].animate(frame / 30.0, 0.25, 0.12, 0.0)
+		await RenderingServer.frame_post_draw
+	_save("vanguard")
+	camera.fov = 44
 	# Bring the camera down to eye level with each creature. Capture a second
 	# pose from the side to expose disconnected limbs and jaw intersections.
 	for i in cast.size():
 		var model := cast[i]
 		for creature in cast:
 			creature.visible = creature == model
-		var focus: Vector3 = model.position + Vector3.UP * [1.56, 0.62, 1.78][i]
-		var species: String = ["hollow", "skitter", "cantor"][i]
+		var focus: Vector3 = model.position + Vector3.UP * [1.56, 0.62, 1.78, 1.72, 0.76, 1.83][i]
+		var species: String = ["hollow", "skitter", "cantor", "lancer", "brood", "wraith"][i]
 		for angle: float in [0.0, 1.16]:
 			var offset := Vector3(0, 0.06, 2.0).rotated(Vector3.UP, angle)
 			camera.position = focus + offset

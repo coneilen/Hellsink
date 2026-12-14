@@ -1,14 +1,21 @@
 extends Control
 
-const PAPER := Color("dfd4bc")
-const ASH := Color("aaa696")
-const SIGNAL := Color("ed4629")
-const ALARM := Color("ff5035")
-const INK := Color("111315")
-const PANEL := Color("090807ab")
-const RULE := Color("ede9db38")
+const PAPER := Color("f0f9fc")
+const ASH := Color("a1bac6")
+const ICE := Color("8de5f5")
+const SIGNAL := Color("ff803e")
+const ALARM := Color("ff5044")
+const INK := Color("060f16")
+const PANEL := Color("061119bf")
+const RULE := Color("b2e6f141")
+const SLOTS := ["Vector", "Prism", "Arc Loom", "Null Star", "Rime", "Medlink",
+	"Shardstorm", "Tripline", "Comet", "Aphelion"]
+const SLOT_KEYS := "1234567890"
+const NOVA := Color("bdeeff")
+const TINTS := [ICE, SIGNAL, Color("c5a2ff"), Color("ff6662"), Color("72abff"), Color("79e9b1"),
+	Color("ffbf36"), Color("b8f94c"), Color("ff5032"), NOVA]
 const KEYS := ["WASD", "SPACE", "SHIFT", "E", "LMB", "RMB", "Q", "TAB"]
-const ACTIONS := ["Move", "Jump", "Dash", "Interact", "Pulse", "Burst", "Time shift", "Map"]
+const ACTIONS := ["Move", "Jump", "Dash", "Interact", "Primary", "Alternate", "Time shift", "Map"]
 
 var _view: Dictionary = {}
 var _body := SystemFont.new()
@@ -33,7 +40,7 @@ func _ready() -> void:
 	_shade.fill_to = Vector2.RIGHT
 	_shade.gradient = Gradient.new()
 	_shade.gradient.offsets = PackedFloat32Array([0.0, 0.46, 0.72, 1.0])
-	_shade.gradient.colors = PackedColorArray([Color("090b0dfc"), Color("090b0def"), Color("090b0db0"), Color("090b0d00")])
+	_shade.gradient.colors = PackedColorArray([Color("050c12fc"), Color("050c12ed"), Color("050c12ad"), Color("050c1200")])
 	_wound.width = 256
 	_wound.height = 256
 	_wound.fill = GradientTexture2D.FILL_RADIAL
@@ -67,8 +74,8 @@ func _draw() -> void:
 		_menu(mode)
 	var fps: int = int(_view.get("fps", 0))
 	if fps > 0:
-		var p := Vector2(_canvas.x - 146, 36)
-		draw_rect(Rect2(p, Vector2(110, 34)), PANEL)
+		var p := Vector2(_canvas.x - 164, 48)
+		_plate(p, 110, 34, PANEL, RULE)
 		_text("%d FPS" % fps, p + Vector2(0, 24), 17, PAPER, 110, HORIZONTAL_ALIGNMENT_CENTER)
 
 
@@ -89,6 +96,28 @@ func _shape(at: Vector2, unit: float, coords: Array, color: Color) -> void:
 	for i in range(0, coords.size(), 2):
 		points.append(at + Vector2(float(coords[i]), float(coords[i + 1])) * unit)
 	draw_colored_polygon(points, color)
+
+
+# Opposed cuts keep the small readouts and the menu on the same design grid.
+func _plate(p: Vector2, w: float, h: float, fill: Color, edge: Color, cut: float = 10.0) -> void:
+	var path := PackedVector2Array([p + Vector2(cut, 0), p + Vector2(w, 0),
+		p + Vector2(w, h - cut), p + Vector2(w - cut, h), p + Vector2(0, h), p + Vector2(0, cut)])
+	draw_colored_polygon(path, fill)
+	path.append(path[0])
+	draw_polyline(path, edge, 1.4, true)
+
+
+func _visor_corners() -> void:
+	for sx: float in [1.0, -1.0]:
+		for sy: float in [1.0, -1.0]:
+			var p := Vector2(26 if sx > 0 else _canvas.x - 26, 25 if sy > 0 else _canvas.y - 25)
+			var x := Vector2(sx, 0)
+			var y := Vector2(0, sy)
+			draw_polyline(PackedVector2Array([p + y * 97, p + y * 18, p + x * 18, p + x * 154]),
+				Color(ICE, 0.34), 1.5, true)
+			for i in range(8):
+				var a := p + x * (34 + i * 16)
+				draw_line(a, a + y * (7 if i % 4 == 0 else 3), Color(PAPER, 0.55), 1.6)
 
 
 func _sigil(p: Vector2, unit: float, color: Color) -> void:
@@ -118,7 +147,8 @@ func _menu(mode: String) -> void:
 	var veil: float = 0.12 if mode == "title" else 0.46
 	draw_rect(Rect2(Vector2.ZERO, _canvas), Color(0.02, 0.026, 0.03, veil))
 	draw_texture_rect(_shade, Rect2(0, 0, x + 1230, _canvas.y), false)
-	var grid := Color(0.86, 0.86, 0.78, 0.032)
+	_visor_corners()
+	var grid := Color(ICE, 0.026)
 	for i in range(10):
 		var gx: float = x - 56 + i * 96
 		draw_line(Vector2(gx, 0), Vector2(gx, _canvas.y), grid)
@@ -127,41 +157,44 @@ func _menu(mode: String) -> void:
 		draw_line(Vector2(0, gy), Vector2(x + 808, gy), grid)
 	var rail: Vector2 = origin + Vector2(-56, 92)
 	draw_line(rail, rail + Vector2(0, 896), RULE, 2.0)
-	draw_rect(Rect2(rail + Vector2(-2, 411 + 369 * sin(_clock * 0.32)), Vector2(4, 74)), SIGNAL)
+	draw_rect(Rect2(rail + Vector2(-1, 426 + 412 * sin(_clock * 0.32)), Vector2(3, 44)), ICE)
 	for i in range(29):
 		var tick: Vector2 = rail + Vector2(0, i * 32)
-		draw_line(tick, tick + Vector2(14 if i % 4 == 0 else 6, 0), RULE, 2.0)
+		draw_line(tick, tick + Vector2(14 if i % 4 == 0 else 6, 0), Color(PAPER, 0.5), 1.5)
 	if mode == "title":
-		_sigil(origin + Vector2(0, 145), 1.12, SIGNAL)
-		_text("MISSION   /   01", origin + Vector2(98, 189), 21, ASH)
-		draw_rect(Rect2(origin + Vector2(286, 180), Vector2(457, 2)), RULE)
-		_wordmark(origin + Vector2(0, 272))
-		draw_rect(Rect2(origin + Vector2(0, 466), Vector2(50, 6)), SIGNAL)
-		_text("DEAD SHIFT", origin + Vector2(67, 484), 43, SIGNAL, 440, HORIZONTAL_ALIGNMENT_LEFT, true)
-		_action(origin + Vector2(0, 613), "START SHIFT", "ENTER  /  CLICK")
+		_sigil(origin + Vector2(0, 86), 0.91, SIGNAL)
+		_text("ORBITAL ASSAULT", origin + Vector2(83, 124), 20, ICE, 220)
+		draw_rect(Rect2(origin + Vector2(307, 116), Vector2(250, 1.5)), RULE)
+		_text("MISSION   /   01", origin + Vector2(565, 124), 20, ASH, 179, HORIZONTAL_ALIGNMENT_RIGHT)
+		_wordmark(origin + Vector2(0, 182))
+		draw_rect(Rect2(origin + Vector2(0, 392), Vector2(50, 5)), SIGNAL)
+		_text("DEAD SHIFT", origin + Vector2(67, 410), 43, SIGNAL, 440, HORIZONTAL_ALIGNMENT_LEFT, true)
+		_action(origin + Vector2(0, 482), "START SHIFT", "ENTER  /  CLICK")
 		if _view.get("checkpoint", false):
-			_text("[ C ]    CONTINUE FROM CHECKPOINT", origin + Vector2(0, 747), 22, PAPER)
-		_controls(origin + Vector2(0, 808))
+			_key(origin + Vector2(0, 579), "C", 42)
+			_text("CONTINUE FROM CHECKPOINT", origin + Vector2(58, 603), 20, PAPER)
 	else:
 		var paused: bool = mode == "pause"
-		var accent: Color = ALARM if mode == "dead" else SIGNAL
-		var header: Vector2 = origin + Vector2(0, 100 if paused else 219)
+		var accent: Color = ALARM if mode == "dead" else ICE
+		var header: Vector2 = origin + Vector2(0, 76 if paused else 219)
 		_sigil(header, 0.85, accent)
 		_text("HELLSINK    /    DEAD SHIFT", header + Vector2(77, 35), 21, ASH)
 		var title: String = "PAUSED" if paused else ("YOU DIED" if mode == "dead" else "SHIFT COMPLETE")
-		_text(title, header + Vector2(-3, 179), 104, PAPER, 824, HORIZONTAL_ALIGNMENT_LEFT, true)
-		_stats(header + Vector2(0, 221), accent)
+		_text(title, header + Vector2(-3, 157), 96, PAPER, 824, HORIZONTAL_ALIGNMENT_LEFT, true)
+		_stats(header + Vector2(0, 188), accent)
 		if paused:
-			_pause_options(origin + Vector2(0, 412))
-			_controls(origin + Vector2(0, 808))
+			_pause_options(origin + Vector2(0, 366))
 		else:
-			var retry := "CHECKPOINT" if _view.get("checkpoint", false) else "RESTART SHIFT"
+			var retry := "CHECKPOINT" if mode == "dead" and _view.get("checkpoint", false) else "RESTART SHIFT"
 			_action(header + Vector2(0, 389), retry, "ENTER")
 			_text("ESC    /    MAIN MENU", header + Vector2(0, 521), 20, ASH)
+	if mode == "title" or mode == "pause":
+		_controls(origin + Vector2(0, 654))
 
 
 func _action(p: Vector2, label: String, key: String) -> void:
-	_shape(p, 1, [0, 0, 526, 0, 526, 60, 508, 78, 0, 78], SIGNAL)
+	_plate(p, 526, 78, SIGNAL, Color(PAPER, 0.45), 16)
+	draw_rect(Rect2(p + Vector2(322, 18), Vector2(1.5, 42)), Color(INK, 0.36))
 	var arrow: Vector2 = p + Vector2(24 + 3 * sin(_clock * 2.8), 27)
 	_shape(arrow, 1, [0, 0, 8, 0, 20, 12, 8, 24, 0, 24, 12, 12], INK)
 	_text(label, p + Vector2(66, 50), 30, INK, 255)
@@ -169,19 +202,43 @@ func _action(p: Vector2, label: String, key: String) -> void:
 
 
 func _key(p: Vector2, label: String, width: float) -> void:
-	draw_rect(Rect2(p, Vector2(width, 33)), Color("f4efe310"))
-	draw_rect(Rect2(p, Vector2(width, 33)), Color("f4efe369"), false, 1.5)
-	_text(label, p + Vector2(3, 23), 16, PAPER, width - 6, HORIZONTAL_ALIGNMENT_CENTER)
+	_plate(p, width, 33, Color(ICE, 0.06), Color(ICE, 0.42), 5)
+	_text(label, p + Vector2(3, 23), 16, ICE, width - 6, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _controls(p: Vector2) -> void:
-	_text("CONTROLS", p + Vector2(0, 18), 17, SIGNAL)
-	draw_rect(Rect2(p + Vector2(122, 11), Vector2(630, 2)), RULE)
+	var selected := clampi(int(_view.get("slot", 0)), 0, SLOTS.size() - 1) if _view.get("mode") == "pause" else -1
+	_text("IN-SHIFT CONTROLS", p + Vector2(0, 18), 17, ICE, 204)
+	draw_rect(Rect2(p + Vector2(214, 11), Vector2(530, 1.5)), RULE)
 	for i in range(KEYS.size()):
-		var cell: Vector2 = p + Vector2(i % 4 * 198, 48 if i < 4 else 103)
-		var w: float = 78 if i == 0 or i == 1 or i == 2 else 56
+		var cell: Vector2 = p + Vector2(i % 4 * 196, 39 if i < 4 else 84)
+		var w: float = 74 if i < 3 else 54
+		var label: String = ACTIONS[i]
+		if selected >= 0 and KEYS[i] in ["LMB", "RMB"]:
+			label = _action_label(selected, KEYS[i] == "RMB")
 		_key(cell, KEYS[i], w)
-		_text(ACTIONS[i], cell + Vector2(w + 12, 24), 20, PAPER, 172 - w)
+		_text(label, cell + Vector2(w + 11, 24), 20, PAPER, 170 - w)
+	_text("SUIT LOADOUT", p + Vector2(0, 152), 16, ICE, 150)
+	draw_rect(Rect2(p + Vector2(160, 146), Vector2(440, 1.5)), RULE)
+	_text("5–6   /   TOOLS", p + Vector2(607, 152), 16, ASH, 137, HORIZONTAL_ALIGNMENT_RIGHT)
+	_loadout(p + Vector2(0, 166), selected, false)
+	var row := p + Vector2(0, 272)
+	_key(row, "1–9  /  0", 84)
+	_text("Select", row + Vector2(96, 24), 19, PAPER, 85)
+	_key(row + Vector2(196, 0), "WHEEL  /  D-PAD LEFT–RIGHT", 243)
+	_text("Cycle", row + Vector2(451, 24), 19, PAPER, 72)
+	_key(row + Vector2(543, 0), "R  /  PAD Y", 102)
+	_text("Previous", row + Vector2(657, 24), 19, PAPER, 87)
+	_guide_note(p + Vector2(0, 339), 0, "RMB fires a piercing beam", 272)
+	_guide_note(p + Vector2(0, 369), 1, "Close-range scatter", 272)
+	_guide_note(p + Vector2(310, 339), 3, "Trigger sticky gravity orbs remotely", 434)
+	_guide_note(p + Vector2(310, 369), 9, "Steer with mouse  /  LMB or RMB releases nova", 434)
+
+
+func _guide_note(p: Vector2, slot: int, hint: String, w: float) -> void:
+	_text(SLOT_KEYS[slot], p, 17, TINTS[slot])
+	draw_rect(Rect2(p + Vector2(20, -13), Vector2(2, 14)), Color(TINTS[slot], 0.65))
+	_text(hint, p + Vector2(32, 0), 17, ASH, w - 32)
 
 
 func _stats(p: Vector2, accent: Color) -> void:
@@ -202,7 +259,7 @@ func _pause_options(p: Vector2) -> void:
 	var names := ["Restart shift", "Quality", "Mouse sensitivity", "Quit"]
 	var keys := ["R", "F", "− / +", "Q"]
 	for i in range(4):
-		var row: Vector2 = p + Vector2(0, 107 + i * 60)
+		var row: Vector2 = p + Vector2(0, 95 + i * 46)
 		_key(row, keys[i], 68)
 		_text(names[i], row + Vector2(90, 25), 23, PAPER)
 		if i == 1:
@@ -210,7 +267,77 @@ func _pause_options(p: Vector2) -> void:
 		elif i == 2:
 			var sensitivity: float = float(_view.get("sensitivity", 0.0)) * 1000.0
 			_text("%.2f mrad/px" % sensitivity, row + Vector2(337, 25), 22, SIGNAL, 277, HORIZONTAL_ALIGNMENT_RIGHT)
-		draw_rect(Rect2(row + Vector2(0, 46), Vector2(617, 1)), RULE)
+		draw_rect(Rect2(row + Vector2(0, 40), Vector2(617, 1)), RULE)
+
+
+func _device_icon(c: Vector2, slot: int, tint: Color) -> void:
+	match slot:
+		0: # Vector
+			_shape(c, 1, [-16, 13, 0, -16, 16, 13, 0, 1], tint)
+			_shape(c, 1, [-6, 13, 0, 6, 6, 13], tint)
+		1: # Prism
+			draw_polyline(PackedVector2Array([c + Vector2(-16, 12), c + Vector2(0, -15),
+				c + Vector2(16, 12), c + Vector2(-16, 12)]), tint, 3, true)
+			_shape(c, 1, [-5, 6, 0, -3, 5, 6], tint)
+		2: # Arc Loom
+			_shape(c, 1, [1, -15, 12, -15, 3, -3, 13, -3, -6, 17, -1, 3, -12, 3], tint)
+		3: # Null Star
+			draw_arc(c, 11, 0, TAU, 32, tint, 2.5, true)
+			for i in range(4):
+				var dir := Vector2.RIGHT.rotated(i * PI * 0.5)
+				draw_line(c + dir * 6, c + dir * 17, tint, 3)
+		4: # Rime
+			for i in range(6):
+				var dir := Vector2.UP.rotated(i * PI / 3.0)
+				draw_line(c, c + dir * 16, tint, 2.5, true)
+				draw_line(c + dir * 8, c + dir * 11 + dir.orthogonal() * 5, tint, 2, true)
+		5: # Medlink
+			_shape(c, 1, [-15, -5, -5, -5, -5, -15, 5, -15, 5, -5, 15, -5,
+				15, 5, 5, 5, 5, 15, -5, 15, -5, 5, -15, 5], tint)
+		6: # Shardstorm
+			_shape(c, 1, [0, -18, 5, -5, 0, 15, -5, -5], tint)
+			for side: float in [-1.0, 1.0]:
+				_shape(c, 1, [side * 17, -10, side * 13, 5, side * 4, 14, side * 8, -2], tint)
+		7: # Tripline
+			var a := c + Vector2(-12, 8)
+			var b := c + Vector2(12, -8)
+			draw_line(a, b, tint, 2.5, true)
+			draw_circle(a, 5, tint)
+			draw_circle(b, 5, tint)
+			draw_line(a, a + Vector2(0, -19), tint, 3)
+			draw_line(b, b + Vector2(0, 19), tint, 3)
+		8: # Comet
+			_shape(c, 1, [-15, 16, -1, -10, 10, 1], tint)
+			draw_circle(c + Vector2(6, -6), 9, tint)
+			draw_line(c + Vector2(-16, 4), c + Vector2(-6, -10), tint, 2, true)
+			draw_line(c + Vector2(-4, 16), c + Vector2(10, 6), tint, 2, true)
+		9: # Aphelion
+			_shape(c, 1, [0, -17, 4, -4, 16, 0, 4, 4, 0, 17, -4, 4, -16, 0, -4, -4], tint)
+			for i in range(4):
+				var angle := i * PI * 0.5
+				draw_arc(c, 13, angle + 0.35, angle + 1.22, 10, tint, 2, true)
+
+
+func _loadout(p: Vector2, selected: int, compact: bool, opacity: float = 1.0) -> void:
+	# In flight the equipment panel already spells out the active name. Keep
+	# the intervening strip to one row of glyphs and their physical keys.
+	var w := 58.0 if compact else 144.0
+	var h := 74.0 if compact else 44.0
+	for i in range(SLOTS.size()):
+		var cell := p + Vector2(i * (w + 6), 0) if compact else p + Vector2(i % 5 * (w + 6), 50 if i >= 5 else 0)
+		var active := i == selected
+		var tint: Color = _view.get("accent", TINTS[i]) if active else TINTS[i]
+		var edge := Color(tint, opacity) if active else Color(ICE, 0.23 * opacity)
+		var fill := INK.lerp(tint, 0.16) if active else INK
+		_plate(cell, w, h, Color(fill, opacity * 0.87), edge, 7)
+		if active:
+			draw_rect(Rect2(cell + Vector2(0, h - 3), Vector2(w - 7, 3)), edge)
+		_device_icon(cell + (Vector2(w * 0.5, 25) if compact else Vector2(37, 22)), i, Color(tint, opacity))
+		if compact:
+			_text(SLOT_KEYS[i], cell + Vector2(0, 63), 19, Color(PAPER, opacity), w, HORIZONTAL_ALIGNMENT_CENTER)
+		else:
+			_text(SLOT_KEYS[i], cell + Vector2(7, 28), 17, tint)
+			_text(SLOTS[i], cell + Vector2(57, 28), 17, PAPER, w - 62)
 
 
 func _gameplay() -> void:
@@ -219,33 +346,89 @@ func _gameplay() -> void:
 	if hurt > 0.0:
 		draw_texture_rect(_wound, Rect2(Vector2.ZERO, _canvas), false, Color(1, 1, 1, hurt))
 		draw_rect(Rect2(Vector2.ZERO, _canvas), Color(1, 0.11, 0.01, hurt * 0.11))
+	_visor_corners()
+	if float(_view.get("scan_left", 0.0)) > 0.0:
+		_contacts(_view.get("contacts", []))
+	if _view.get("guiding", false):
+		_flight(center)
 	_reticle(center, clampf(float(_view.get("hit", 0.0)), 0.0, 1.0))
+	var boss_hp := float(_view.get("boss_hp", -1.0))
+	if boss_hp >= 0.0:
+		_regent(Vector2(center.x - 330, 39), minf(1.0, boss_hp))
 	var objective: String = str(_view.get("objective", ""))
 	if not objective.is_empty():
-		var w: float = clampf(_body.get_string_size(objective, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x + 54, 270, 750)
+		var w: float = clampf(_body.get_string_size(objective, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x + 69, 220, 550 if boss_hp >= 0 else 750)
 		var pos := Vector2(54, 49)
 		var fade := smoothstep(3.0, 4.4, float(_view.time) - _objective_since)
-		draw_rect(Rect2(pos, Vector2(w, 47)), Color(PANEL, 0.63 - fade * 0.28))
-		draw_rect(Rect2(pos, Vector2(3, 47)), Color(SIGNAL, 1.0 - fade * 0.46))
-		_text(objective, pos + Vector2(19, 32), 23, Color(PAPER, 1.0 - fade * 0.39), w - 36)
+		_plate(pos, w, 48, Color(PANEL, 0.72 - fade * 0.26), Color(ICE, 0.26 - fade * 0.14))
+		var mark := pos + Vector2(25, 24)
+		_shape(mark, 1, [0, -10, 10, 0, 0, 10, -10, 0], Color(SIGNAL, 1.0 - fade * 0.24))
+		_shape(mark, 1, [0, -5, 5, 0, 0, 5, -5, 0], INK)
+		_text(objective, pos + Vector2(46, 32), 23, Color(PAPER, 1.0 - fade * 0.24), w - 64)
 	var toast: String = str(_view.get("toast", ""))
 	var prompt: String = str(_view.get("prompt", ""))
 	if not toast.is_empty():
 		_notice(toast, Vector2(center.x, 196), SIGNAL)
 	if not prompt.is_empty():
 		_notice(prompt, Vector2(center.x, center.y + 168), PAPER)
-	var bottom: float = _canvas.y - 52
-	_vitals(Vector2(54, bottom - 106))
-	_ability(Vector2(_canvas.x - 532, bottom - 86), "dash", "SHIFT", 0)
-	_ability(Vector2(_canvas.x - 370, bottom - 86), "burst", "RMB", 1)
-	_ability(Vector2(_canvas.x - 208, bottom - 86), "shift", "Q", 2)
+	# Leave the map's bottom edge clear, including on a 16:9 viewport.
+	var y := _canvas.y - 148
+	var slot := clampi(int(_view.get("slot", 0)), 0, SLOTS.size() - 1)
+	_vitals(Vector2(54, y))
+	_equipment(Vector2(_canvas.x - 514, y), slot)
+	var switch_left := float(_view.get("switch_left", 0.0))
+	if switch_left > 0.0:
+		_loadout(Vector2(center.x - 317, y + 26), slot, true, smoothstep(0.0, 0.18, switch_left))
+
+
+func _contacts(points: Array) -> void:
+	for uv: Vector2 in points:
+		var tip := (uv * _canvas).clamp(Vector2(12, 12), _canvas - Vector2(12, 3))
+		var mark := PackedVector2Array([tip + Vector2(-9, -7), tip, tip + Vector2(9, -7)])
+		draw_polyline(mark, Color(INK, 0.88), 5.0, true)
+		draw_polyline(mark, SIGNAL, 2.5, true)
+
+
+func _flight(center: Vector2) -> void:
+	# Echo the broken orbit in Aphelion's glyph without covering the aim point.
+	for i in range(4):
+		var angle := i * PI * 0.5
+		draw_arc(center, 49, angle + 0.34, angle + 1.23, 24, Color(INK, 0.8), 4, true)
+		draw_arc(center, 49, angle + 0.34, angle + 1.23, 24, NOVA, 2, true)
+		var dir := Vector2.RIGHT.rotated(angle)
+		draw_line(center + dir * 43, center + dir * 55, NOVA, 2)
+	var p := Vector2(center.x - 302, _canvas.y - 265)
+	_plate(p, 604, 84, PANEL, Color(NOVA, 0.65), 14)
+	_device_icon(p + Vector2(37, 42), 9, NOVA)
+	_text("APHELION  /  GUIDED FLIGHT", p + Vector2(74, 34), 18, NOVA, 276)
+	_text("MOUSE   Steer", p + Vector2(74, 65), 16, PAPER, 135)
+	_text("WASD   Move suit", p + Vector2(214, 65), 16, PAPER, 146)
+	draw_rect(Rect2(p + Vector2(375, 15), Vector2(1.5, 54)), RULE)
+	_text("LMB  or  RMB", p + Vector2(389, 32), 17, SIGNAL, 200, HORIZONTAL_ALIGNMENT_CENTER)
+	_text("RELEASE NOVA", p + Vector2(389, 65), 23, PAPER, 200, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _regent(p: Vector2, hp: float) -> void:
+	var phase := clampi(int(_view.get("boss_phase", 1)), 1, 3)
+	var tint := SIGNAL.lerp(ALARM, (phase - 1) * 0.5)
+	_plate(p, 660, 78, PANEL, Color(tint, 0.42), 16)
+	_sigil(p + Vector2(24, 13), 0.46, tint)
+	_text("THE REGENT", p + Vector2(150, 40), 34, PAPER, 360, HORIZONTAL_ALIGNMENT_CENTER, true)
+	_text("PHASE  %02d" % phase, p + Vector2(515, 36), 18, tint, 120, HORIZONTAL_ALIGNMENT_RIGHT)
+	for i in range(3):
+		var start := p + Vector2(22 + i * 208, 53)
+		_meter(start, 200, 9, hp * 3.0 - i, tint)
+		for j in range(1, 10):
+			var tick := start + Vector2(j * 20, 10)
+			draw_line(tick, tick + Vector2(0, 6 if j == 5 else 3), Color(PAPER, 0.6), 1.5)
 
 
 func _notice(value: String, center: Vector2, color: Color) -> void:
 	var w: float = clampf(_body.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x + 62, 150, 1050)
 	var p: Vector2 = center - Vector2(w * 0.5, 26)
-	draw_rect(Rect2(p, Vector2(w, 52)), PANEL)
-	draw_rect(Rect2(p, Vector2(4, 52)), SIGNAL)
+	_plate(p, w, 52, PANEL, Color(color, 0.38))
+	draw_rect(Rect2(p + Vector2(0, 14), Vector2(3, 24)), color)
+	draw_rect(Rect2(p + Vector2(w - 3, 14), Vector2(3, 24)), color)
 	_text(value, p + Vector2(16, 34), 23, color, w - 32, HORIZONTAL_ALIGNMENT_CENTER)
 
 
@@ -266,46 +449,76 @@ func _vitals(p: Vector2) -> void:
 	var hp: int = clampi(int(_view.get("health", 100)), 0, 100)
 	var armor: int = clampi(int(_view.get("armor", 0)), 0, 100)
 	var pulse: float = 0.5 + 0.5 * sin(_clock * 6.0)
-	var hp_color: Color = ALARM.lerp(PAPER, pulse * 0.35) if hp <= 25 else SIGNAL
-	_shape(p, 1, [0, 0, 396, 0, 414, 18, 414, 106, 0, 106], PANEL)
-	_shape(p + Vector2(21, 29), 1, [0, 11, 11, 11, 11, 0, 23, 0, 23, 11, 34, 11, 34, 23, 23, 23, 23, 34, 11, 34, 11, 23, 0, 23], hp_color)
-	_text(str(hp), p + Vector2(71, 67), 61, hp_color if hp <= 25 else PAPER, 129, HORIZONTAL_ALIGNMENT_LEFT, true)
-	var shield: Color = PAPER if armor > 0 else ASH
-	_shape(p + Vector2(241, 31), 1, [0, 4, 15, 0, 30, 4, 30, 19, 25, 27, 15, 34, 5, 27, 0, 19], shield)
-	_shape(p + Vector2(241, 31), 1, [15, 6, 24, 9, 24, 18, 21, 23, 15, 27], INK)
-	_text(str(armor), p + Vector2(283, 66), 49, shield, 116, HORIZONTAL_ALIGNMENT_LEFT, true)
+	var hp_color := ALARM.lerp(PAPER, pulse * 0.35) if hp <= 25 else SIGNAL
+	var armor_color := ICE if armor > 0 else ASH
+	_plate(p, 552, 100, PANEL, RULE, 15)
+	_device_icon(p + Vector2(36, 43), 5, hp_color)
+	_text(str(hp), p + Vector2(64, 63), 55, hp_color if hp <= 25 else PAPER, 99, HORIZONTAL_ALIGNMENT_LEFT, true)
+	var badge := p + Vector2(183, 27)
+	_shape(badge, 1, [0, 4, 15, 0, 30, 4, 30, 19, 25, 27, 15, 34, 5, 27, 0, 19], armor_color)
+	_shape(badge, 1, [15, 6, 24, 9, 24, 18, 21, 23, 15, 27], INK)
+	_text(str(armor), p + Vector2(224, 62), 47, armor_color, 82, HORIZONTAL_ALIGNMENT_LEFT, true)
 	for i in range(10):
-		_segment(p + Vector2(20 + i * 20, 84), 17, hp - i * 10, hp_color)
-		_segment(p + Vector2(241 + i * 15.5, 84), 13, armor - i * 10, shield)
+		_meter(p + Vector2(21 + i * 14, 78), 11, 6, hp * 0.1 - i, hp_color)
+		_meter(p + Vector2(183 + i * 12, 78), 9, 6, armor * 0.1 - i, armor_color)
+	draw_rect(Rect2(p + Vector2(323, 15), Vector2(1.5, 70)), RULE)
+	_charge(p + Vector2(344, 11), 186, "SHIFT", "DASH", float(_view.get("dash", 1.0)), ICE)
+	_charge(p + Vector2(344, 54), 186, "Q", "TIME SHIFT", float(_view.get("shift", 1.0)), ICE)
+	_status(p - Vector2(0, 44), "SHIELD", float(_view.get("shield_left", 0.0)), ICE)
+	_status(p + Vector2(164, -44), "SCAN", float(_view.get("scan_left", 0.0)), SIGNAL)
 
 
-func _segment(p: Vector2, width: float, amount: int, color: Color) -> void:
-	draw_rect(Rect2(p, Vector2(width, 7)), RULE)
-	if amount > 0:
-		draw_rect(Rect2(p, Vector2(width * minf(1.0, amount * 0.1), 7)), color)
+func _status(p: Vector2, label: String, seconds: float, tint: Color) -> void:
+	if seconds <= 0.0:
+		return
+	_plate(p, 154, 35, PANEL, Color(tint, 0.48), 7)
+	_text(label, p + Vector2(12, 24), 16, tint, 72)
+	_text("%.1fs" % (ceilf(seconds * 10.0) * 0.1), p + Vector2(84, 24), 17, PAPER, 58, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
-func _ability(p: Vector2, id: String, key: String, icon: int) -> void:
-	var charge: float = clampf(float(_view.get(id, 1.0)), 0.0, 1.0)
-	var color: Color = Color("b06c50") if charge >= 1.0 else ASH
-	draw_rect(Rect2(p, Vector2(154, 86)), PANEL)
-	draw_rect(Rect2(p + Vector2(0, 80), Vector2(154, 6)), RULE)
-	if charge > 0.0:
-		draw_rect(Rect2(p + Vector2(0, 80), Vector2(154 * charge, 6)), color)
-	_text(id.to_upper(), p + Vector2(64, 35), 20, PAPER, 82)
-	_text(key, p + Vector2(64, 60), 16, ASH, 82)
-	var c: Vector2 = p + Vector2(33, 40)
-	match icon:
-		0:
-			for x in [-20, -3]:
-				_shape(c + Vector2(float(x), -15), 1, [0, 0, 9, 0, 21, 15, 9, 30, 0, 30, 12, 15], color)
-		1:
-			draw_circle(c, 6, color)
-			for i in range(8):
-				var dir: Vector2 = Vector2.RIGHT.rotated(i * PI * 0.25)
-				draw_line(c + dir * 10, c + dir * (21 if i % 2 == 0 else 16), color, 4.0, true)
-		2:
-			draw_arc(c, 17, -PI * 0.5, PI, 32, color, 4.0, true)
-			_shape(c, 1, [-23, 2, -17, -8, -11, 2], color)
-			draw_line(c, c + Vector2(0, -10), color, 3.5)
-			draw_line(c, c + Vector2(8, 5), color, 3.5, true)
+func _action_label(slot: int, alternate: bool) -> String:
+	if _view.get("guiding", false):
+		return "Release nova"
+	var fallback := "Alternate" if alternate else "Primary"
+	match slot:
+		0: fallback = "Piercing beam" if alternate else "Ion stream"
+		1: fallback = "Focus" if alternate else "Close scatter"
+		3: fallback = "Remote trigger" if alternate else "Sticky orb"
+	return str(_view.get("secondary" if alternate else "primary", fallback))
+
+
+func _equipment(p: Vector2, slot: int) -> void:
+	var tint: Color = _view.get("accent", TINTS[slot])
+	var device := str(_view.get("slot_name", SLOTS[slot])).to_upper()
+	var category := "TOOL" if slot in [4, 5] else "ASSAULT"
+	var special := str(_view.get("special", "")).strip_edges()
+	if not special.is_empty():
+		var w := clampf(_body.get_string_size(special, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 34, 126, 460)
+		var hint := p + Vector2(460 - w, -32)
+		_plate(hint, w, 27, PANEL, Color(tint, 0.48), 6)
+		_text(special, hint + Vector2(12, 20), 17, tint, w - 24, HORIZONTAL_ALIGNMENT_CENTER)
+	_plate(p, 460, 100, PANEL, RULE, 15)
+	draw_rect(Rect2(p + Vector2(16, 0), Vector2(47, 3)), tint)
+	_device_icon(p + Vector2(37, 50), slot, tint)
+	_text("%s  /  %s" % [SLOT_KEYS[slot], category], p + Vector2(68, 37), 16, tint, 126)
+	_text(device, p + Vector2(67, 72), 29, PAPER, 130, HORIZONTAL_ALIGNMENT_LEFT, true)
+	draw_rect(Rect2(p + Vector2(210, 15), Vector2(1.5, 70)), RULE)
+	var primary := _action_label(slot, false).to_upper()
+	var secondary := _action_label(slot, true).to_upper()
+	var alt_ready := float(_view.get("alt_ready", _view.get("burst", 1.0)))
+	_charge(p + Vector2(230, 11), 209, "LMB", primary, float(_view.get("primary_ready", 1.0)), tint)
+	_charge(p + Vector2(230, 54), 209, "RMB", secondary, alt_ready, tint)
+
+
+func _charge(p: Vector2, w: float, key: String, label: String, ready: float, tint: Color) -> void:
+	_text(key, p + Vector2(0, 20), 16, ASH, 53)
+	_text(label, p + Vector2(58, 20), 18, PAPER if ready >= 1.0 else ASH, w - 58, HORIZONTAL_ALIGNMENT_RIGHT)
+	_meter(p + Vector2(0, 28), w, 4, ready, tint)
+	if ready > 0.0 and ready < 1.0:
+		draw_rect(Rect2(p + Vector2(w * ready - 1, 26), Vector2(2, 8)), PAPER)
+
+
+func _meter(p: Vector2, w: float, h: float, amount: float, tint: Color) -> void:
+	draw_rect(Rect2(p, Vector2(w, h)), RULE)
+	if amount > 0.0:
+		draw_rect(Rect2(p, Vector2(w * minf(amount, 1.0), h)), tint)

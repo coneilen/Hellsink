@@ -3,6 +3,7 @@ extends Node
 const RATE := 20000
 const DRONE_RATE := 6000 # The long beds only need low frequencies.
 const BED_RATE := 3000 # Descent layers stay below the monitor's 800 Hz chirp.
+const BOSS_STEP := 800 # Frames per sixteenth at 112.5 BPM, DRONE_RATE.
 const FLAT_VOICES := 12
 const WORLD_VOICES := 20
 
@@ -21,6 +22,11 @@ var _clinical: AudioStreamPlayer
 var _abyss: AudioStreamPlayer
 var _choir: AudioStreamPlayer
 var _pressure: AudioStreamPlayer
+var _drums: AudioStreamPlayer
+var _pistons: AudioStreamPlayer
+var _alarm: AudioStreamPlayer
+var _boss_phase := 0
+var _boss_mix := 0.0
 var _distant: AudioStreamPlayer
 var _echoes: Array[AudioStreamWAV] = []
 var _silence := 0.0
@@ -58,10 +64,15 @@ func _ready() -> void:
 	_abyss = _layer(_resonance())
 	_choir = _layer(_vowels())
 	_distant = _layer(null)
+	_build_gear()
+	_build_aliens()
+	_build_boss()
+	_build_loadout()
 	_rng.randomize()
 	_silence = _rng.randf_range(6.5, 13.0)
 	_mix_score()
-	for bed: AudioStreamPlayer in [_room, _draft, _clinical, _abyss, _choir, _pressure]:
+	for bed: AudioStreamPlayer in [_room, _draft, _clinical, _abyss, _choir, _pressure,
+			_drums, _pistons, _alarm]:
 		bed.play()
 
 
@@ -73,6 +84,10 @@ func set_intensity(active: bool) -> void:
 	_target = 1.0 if active else 0.0
 
 
+func set_boss_phase(phase: int) -> void:
+	_boss_phase = clampi(phase, 0, 3)
+
+
 func shutdown() -> void:
 	set_process(false)
 	for voice in get_children():
@@ -82,9 +97,10 @@ func shutdown() -> void:
 
 
 func _process(delta: float) -> void:
-	if _heat != _target or _depth != _target_depth:
+	if _heat != _target or _depth != _target_depth or _boss_mix != _boss_phase:
 		_heat = move_toward(_heat, _target, delta * (1.35 if _target > _heat else 0.23))
 		_depth = move_toward(_depth, _target_depth, delta * 24.0)
+		_boss_mix = move_toward(_boss_mix, _boss_phase, delta * 2.5)
 		_mix_score()
 	# Count the gap from the end of the last sound, independent of the beds.
 	if not _distant.playing:
@@ -114,7 +130,12 @@ func _mix_score() -> void:
 	_clinical.volume_linear = 0.25 * ward * space
 	_abyss.volume_linear = (0.09 * crush + 0.24 * cavern - 0.08 * sanctum) * space
 	_choir.volume_linear = (0.075 * cavern + 0.21 * sanctum) * space
-	_pressure.volume_linear = 0.27 * _heat
+	# Give the drums the low end; leave the spatial horror beds audible.
+	var boss := smoothstep(0.0, 1.0, _boss_mix)
+	_pressure.volume_linear = (0.27 - 0.17 * boss) * _heat
+	_drums.volume_linear = 0.21 * boss
+	_pistons.volume_linear = 0.14 * smoothstep(1.0, 2.0, _boss_mix)
+	_alarm.volume_linear = 0.105 * smoothstep(2.0, 3.0, _boss_mix)
 
 
 func _layer(stream: AudioStreamWAV) -> AudioStreamPlayer:
@@ -341,6 +362,151 @@ func _build_effects() -> void:
 	_store("shift", s, -6.0, 0.03)
 
 
+func _build_gear() -> void:
+	# A sliding contact, heavy latch and a coil coming up to pitch.
+	var s := _buffer(0.39)
+	_noise(s, 1.35, 0.09, 0.59, 0.026)
+	_metal(s, 538.0, 0.41, 0.092)
+	_tone(s, 91.0, 1.45, 0.16, 247.0, 0.011, 0.001, 0.074)
+	_metal(s, 221.0, 0.58, 0.17, 0.074)
+	_tone(s, 294.0, 0.33, 0.24, -206.0, 0.041, 0.048, 0.082)
+	_store("equip", s, -8.0, 0.026)
+
+	# Clear the next 115 ms pulse even at the lowest randomized pitch.
+	s = _buffer(0.106)
+	_tone(s, 87.0, 1.65, 0.102, 302.0, 0.009)
+	_tone(s, 238.0, 0.81, 0.078, 1460.0, 0.012)
+	_noise(s, 1.76, 0.039, 0.72)
+	_metal(s, 716.0, 0.18, 0.068, 0.012)
+	_store("vector", s, -7.5, 0.055)
+
+	# Three rays split from a common pitch over a single low strike.
+	s = _buffer(0.62)
+	_tone(s, 65.0, 1.68, 0.26, 405.0, 0.018)
+	_noise(s, 1.91, 0.104, 0.83)
+	for hz: float in [293.3, 440.0, 698.0]:
+		_tone(s, hz, 0.46, 0.39, 1180.0 - hz, 0.041, 0.006)
+	_reflect(s, 0.087, 0.32)
+	_store("prism", s, -6.5, 0.028)
+
+	s = _buffer(0.36)
+	_tone(s, 73.0, 1.39, 0.21, 193.0, 0.021)
+	for delay: float in [0.0, 0.016, 0.059, 0.113, 0.129, 0.207]:
+		var arc := 1.0 / (1.0 + 7.0 * delay)
+		_noise(s, 2.45 * arc, 0.052, 0.96, 0.001, delay)
+		_tone(s, 190.0 + 1550.0 * delay, arc, 0.085, 2140.0, 0.007, 0.001, delay)
+	_store("chain", s, -6.0, 0.075)
+
+	# Counter-moving sweeps close around the same unstable octave.
+	s = _buffer(1.18)
+	_tone(s, 48.0, 1.89, 0.85, 319.0, 0.082)
+	_tone(s, 96.0, 0.79, 0.91, 764.0, 0.127, 0.02)
+	_tone(s, 99.0, 0.72, 0.72, -68.0, 0.17, 0.31)
+	_noise(s, 2.6, 0.49, 0.24)
+	_reflect(s, 0.096, 0.41)
+	_store("singularity", s, -5.5, 0.025)
+
+	s = _buffer(1.05)
+	_noise(s, 2.02, 0.027, 0.49, 0.133)
+	_tone(s, 654.0, 0.65, 0.028, -599.0, 0.17, 0.129)
+	_tone(s, 41.0, 2.42, 0.78, 246.0, 0.033, 0.002, 0.159)
+	_noise(s, 4.15, 0.54, 0.18, 0.003, 0.159)
+	_metal(s, 119.0, 0.85, 0.48, 0.163)
+	_store("implosion", s, -4.5, 0.035)
+
+	s = _buffer(0.67)
+	_tone(s, 107.0, 1.18, 0.23, 487.0, 0.024)
+	_noise(s, 1.38, 0.56, 0.81, 0.037)
+	for i in 11:
+		var crack := _rng.randf_range(0.0, 0.32)
+		_metal(s, _rng.randf_range(1010.0, 2310.0), 0.22, 0.14, crack)
+		_noise(s, 0.97, 0.022, 0.94, 0.001, crack)
+	_store("frost", s, -7.5, 0.065)
+
+	s = _buffer(0.74)
+	_tone(s, 74.0, 0.93, 0.23, 59.0, 0.019, 0.006)
+	_tone(s, 92.0, 0.76, 0.18, 68.0, 0.016, 0.006, 0.128)
+	_tone(s, 329.6, 0.44, 0.38, -74.0, 0.017, 0.014)
+	_tone(s, 493.9, 0.41, 0.52, -26.0, 0.018, 0.013, 0.128)
+	_store("medlink", s, -8.5)
+
+	s = _buffer(0.95)
+	_tone(s, 1140.0, 0.47, 0.16, -1020.0, 0.089, 0.093)
+	_tone(s, 733.0, 0.55, 0.33, 49.0, 0.012, 0.005, 0.154)
+	_reflect(s, 0.186, 0.51)
+	_store("scan", s, -9.0)
+
+	s = _buffer(0.97)
+	_metal(s, 147.0, 0.84, 0.43)
+	_noise(s, 2.04, 0.32, 0.37, 0.051)
+	_tone(s, 73.3, 1.22, 0.75, 141.0, 0.028)
+	_tone(s, 220.0, 0.59, 0.78, -155.0, 0.058, 0.092)
+	_tone(s, 224.0, 0.45, 0.74, 312.0, 0.063, 0.094)
+	_store("barrier", s, -6.5, 0.015)
+
+
+func _build_loadout() -> void:
+	# A double crack leaves two close, beating resonances in its wake.
+	var s := _buffer(0.46)
+	_noise(s, 3.5, 0.036, 0.98)
+	_noise(s, 2.16, 0.068, 0.74, 0.001, 0.013)
+	_tone(s, 83.0, 1.94, 0.21, 621.0, 0.011)
+	_tone(s, 986.0, 0.69, 0.34, 2640.0, 0.008)
+	_tone(s, 1003.0, 0.47, 0.29, -660.0, 0.018, 0.003, 0.013)
+	_store("pierce", s, -5.5, 0.035)
+
+	# A fracture runs up the crystal, each splinter bending away as it rings.
+	s = _buffer(0.51)
+	_tone(s, 132.0, 1.23, 0.18, 680.0, 0.016)
+	for i in 8:
+		var delay := 0.003 * i * i
+		var hz := 580.0 + 213.0 * i
+		_noise(s, 1.4, 0.045, 0.93, 0.001, delay)
+		_tone(s, hz, 0.44, 0.23, hz * 0.41, 0.038, 0.001, delay)
+		_tone(s, hz * 1.71, 0.21, 0.15, -172.0, 0.021, 0.001, delay)
+	_store("shards", s, -7.0, 0.07)
+
+	# Opposing calibration sweeps settle into a pair of confirmation ticks.
+	s = _buffer(0.47)
+	_tone(s, 660.0, 0.41, 0.12, -534.0, 0.067, 0.139)
+	_tone(s, 660.0, 0.32, 0.13, 828.0, 0.061, 0.139)
+	_tone(s, 660.0, 0.53, 0.084, 0.0, 0.01, 0.002, 0.224)
+	_tone(s, 1320.0, 0.33, 0.125, 0.0, 0.01, 0.002, 0.283)
+	_store("wire", s, -9.0)
+
+	s = _buffer(0.39)
+	_noise(s, 2.8, 0.049, 0.91)
+	_tone(s, 110.0, 1.52, 0.19, 379.0, 0.01)
+	for harmonic: float in [2.0, 3.0, 5.0, 7.0]:
+		_tone(s, 110.0 * harmonic, 0.43, 0.32, 47.0 * harmonic, 0.013, 0.001, 0.017)
+	_store("snap", s, -6.5, 0.042)
+
+	s = _buffer(0.63)
+	_noise(s, 3.18, 0.38, 0.18, 0.084)
+	_tone(s, 62.0, 0.96, 0.34, 516.0, 0.073, 0.078)
+	_noise(s, 1.21, 0.43, 0.85, 0.063, 0.071)
+	_store("comet", s, -7.5, 0.083)
+
+	# Accelerating rotor contacts lock into a low, sustained octave.
+	s = _buffer(1.21)
+	for contact: float in [0.0, 0.158, 0.267, 0.34, 0.388, 0.42]:
+		_metal(s, 137.0 + 380.0 * contact, 0.43, 0.09, contact)
+	_tone(s, 147.0, 0.76, 0.58, -113.0, 0.16, 0.42)
+	_tone(s, 293.3, 0.37, 0.41, -211.0, 0.14, 0.42)
+	_tone(s, 73.3, 1.42, 0.69, 131.0, 0.024, 0.004, 0.44)
+	_store("aphelion", s, -6.5)
+
+	# The blast throws a long echo; a slower sub wave follows the front.
+	s = _buffer(2.12)
+	_noise(s, 3.24, 0.17, 0.87)
+	_tone(s, 78.0, 2.17, 0.72, 724.0, 0.028)
+	_metal(s, 156.0, 0.87, 0.47, 0.019)
+	_noise(s, 4.26, 0.81, 0.14, 0.033)
+	_tone(s, 39.0, 2.65, 1.32, 96.0, 0.048, 0.036, 0.041)
+	_reflect(s, 0.256, 0.53)
+	_store("nova", s, -4.0, 0.017)
+
+
 func _wet_tail(s: PackedFloat32Array, count: int, duration: float) -> void:
 	for i in count:
 		var offset := _rng.randf_range(0.01, duration)
@@ -459,6 +625,60 @@ func _build_horror() -> void:
 	_reflect(s, 0.109, 0.37)
 	_reflect(s, 0.347, 0.48)
 	_store("shriek", s, -7.5, 0.105)
+
+
+func _build_aliens() -> void:
+	# Dry chitin snap followed by a thin, falling whistle.
+	var s := _buffer(0.31)
+	_noise(s, 2.14, 0.062, 0.91)
+	_tone(s, 152.0, 1.23, 0.096, 475.0, 0.009)
+	_tone(s, 718.0, 0.44, 0.21, 1003.0, 0.05, 0.008, 0.019)
+	_noise(s, 1.38, 0.089, 0.57, 0.001, 0.034)
+	_store("thorn", s, -8.0, 0.14)
+
+	s = _buffer(0.54)
+	_throat(s, 0.17, 106.0, 124.0, 408.0, 0.89)
+	_noise(s, 1.67, 0.37, 0.74, 0.033)
+	_wet_tail(s, 14, 0.29)
+	_store("venom", s, -7.0, 0.12)
+
+	s = _buffer(1.12)
+	_throat(s, 0.46, 219.0, 188.0, 1020.0, 0.57)
+	_tone(s, 169.0, 0.47, 0.65, 448.0, 0.24, 0.16)
+	_tone(s, 493.0, 0.36, 0.59, -366.0, 0.22, 0.18)
+	_reflect(s, 0.137, 0.52)
+	_store("wraith", s, -7.5, 0.09)
+
+	s = _buffer(1.71)
+	_throat(s, 1.17, 49.0, 54.0, 352.0, 1.74)
+	_tone(s, 43.0, 1.12, 1.14, 65.0, 0.46, 0.052)
+	_noise(s, 2.53, 0.68, 0.32, 0.068)
+	_reflect(s, 0.119, 0.38)
+	_store("roar", s, -5.5, 0.047)
+
+	s = _buffer(0.61)
+	_throat(s, 0.29, 89.0, 77.0, 653.0, 1.08)
+	_noise(s, 3.46, 0.39, 0.28, 0.16)
+	_tone(s, 56.0, 1.22, 0.33, 346.0, 0.062, 0.099)
+	_store("rush", s, -6.5, 0.095)
+
+	s = _buffer(0.81)
+	_noise(s, 2.48, 0.13, 0.84)
+	_tone(s, 52.0, 1.94, 0.41, 213.0, 0.027)
+	_noise(s, 3.74, 0.51, 0.19, 0.012, 0.049)
+	_wet_tail(s, 21, 0.39)
+	_reflect(s, 0.067, 0.24)
+	_store("rupture", s, -5.5, 0.073)
+
+	# The voice cracks, then drops out underneath the sanctum's low D.
+	s = _buffer(2.85)
+	_throat(s, 1.21, 54.0, 148.0, 483.0, 1.34)
+	_tone(s, 36.67, 1.35, 2.03, 224.0, 0.33, 0.029)
+	_noise(s, 3.48, 1.17, 0.14, 0.021, 0.94)
+	_metal(s, 73.3, 1.48, 1.55, 0.94)
+	_tone(s, 36.67, 1.85, 1.59, 123.0, 0.054, 0.002, 0.94)
+	_reflect(s, 0.229, 0.44)
+	_store("regent_down", s, -5.0)
 
 
 func _build_descent() -> void:
@@ -644,6 +864,82 @@ func _vowels() -> AudioStreamWAV:
 		left[i] = bass + 0.63 * alto + 0.047 * sin(1427.0 * t)
 		right[i] = alto + 0.63 * bass + 0.047 * sin(1909.0 * t)
 	return _wav(left, BED_RATE, right)
+
+
+# Render each drum once. A rapidly slackening skin and a noisy beater drive
+# the soft clipper in _wav; the steel hits keep their inharmonic ring.
+func _boss_hit(hz: float, tail: float, steel := false) -> PackedFloat32Array:
+	var hit := _buffer(tail * 1.5, DRONE_RATE)
+	var phase := 0.0
+	var step := TAU * hz / DRONE_RATE
+	var bend := step * (0.17 if steel else 2.7)
+	var ring := 3.27 if steel else 1.57
+	var decay := exp(-4.60517 / (tail * DRONE_RATE))
+	var body := 1.0
+	var strike := 1.0
+	for i in hit.size():
+		phase += step + bend
+		bend *= 0.989
+		var skin := sin(phase) + 0.55 * sin(ring * phase) + 0.28 * sin(2.13 * phase)
+		var snap := _rng.randf_range(-1.0, 1.0) * strike
+		hit[i] = minf(1.0, i / 10.0) * (body * skin + snap)
+		body *= decay
+		strike *= 0.973
+	return hit
+
+
+func _pattern(track: PackedFloat32Array, hit: PackedFloat32Array, steps: Array[int],
+		gain: float) -> void:
+	for step in steps:
+		var offset := step * BOSS_STEP
+		for i in hit.size():
+			# Carry the last fill's decay through the downbeat of the loop.
+			track[(offset + i) % track.size()] += gain * hit[i]
+
+
+func _build_boss() -> void:
+	# Four bars on one clock. The low drums group eighths 3+3+2; the
+	# answering toms and the final double-time ratchet cross those accents.
+	var drums := PackedFloat32Array()
+	drums.resize(64 * BOSS_STEP)
+	var pistons := drums.duplicate()
+	var alarm := drums.duplicate()
+	var deep := _boss_hit(54.9, 0.57)
+	var hide := _boss_hit(82.4, 0.36)
+	var rim := _boss_hit(131.0, 0.23)
+	var anvil := _boss_hit(219.7, 0.48, true)
+	var ratchet := _boss_hit(479.0, 0.12, true)
+	_pattern(drums, deep, [0, 6, 12, 16, 22, 28, 32, 38, 44, 48, 54, 60], 2.25)
+	_pattern(drums, hide, [3, 10, 15, 19, 26, 30, 35, 42, 51, 57, 59, 62], 1.13)
+	_pattern(drums, rim, [5, 14, 25, 31, 37, 46, 47, 53, 58, 63], 0.52)
+	_pattern(pistons, anvil, [4, 12, 20, 27, 28, 36, 44, 52, 60], 1.52)
+	_pattern(pistons, deep, [7, 18, 24, 39, 45, 50, 56, 61, 63], 1.37)
+	_pattern(pistons, rim, [2, 5, 9, 13, 17, 23, 29, 34, 37, 41, 49, 55, 61], 0.88)
+	for bar in 4:
+		var start := bar * 16
+		_pattern(alarm, ratchet, [start, start + 3, start + 6, start + 10, start + 12], 0.96)
+		_pattern(alarm, ratchet, [start + 1, start + 5, start + 7, start + 11, start + 15], 0.36)
+	_pattern(alarm, anvil, [14, 15, 30, 46, 47, 58, 62, 63], 0.79)
+
+	# Slow, overdriven bass against a gated tritone siren. Both envelopes
+	# close at each change of note, including the wrap back to the first D.
+	var roots: Array[float] = [36.67, 36.67, 38.89, 32.7, 36.67, 43.65, 38.89, 34.65]
+	var phrase := 8 * BOSS_STEP
+	for note in roots.size():
+		var hz := roots[note]
+		for i in phrase:
+			var frame := note * phrase + i
+			var x := float(i) / phrase
+			var phase := TAU * hz * i / DRONE_RATE
+			var env := minf(1.0, 9.0 * x) * minf(1.0, 6.0 * (1.0 - x))
+			var grit := sin(phase * 2.01 + 1.8 * sin(phase * 3.0))
+			drums[frame] += env * (0.47 * sin(phase) + 0.26 * grit)
+			var gate := 0.62 - 0.38 * cos(TAU * 4.0 * x)
+			var siren := sin(phase * 4.0 + 1.4 * sin(phase * 5.657)) + 0.54 * sin(phase * 5.657)
+			alarm[frame] += env * gate * siren
+	_drums = _layer(_wav(drums, DRONE_RATE))
+	_pistons = _layer(_wav(pistons, DRONE_RATE))
+	_alarm = _layer(_wav(alarm, DRONE_RATE))
 
 
 func _tension() -> AudioStreamWAV:

@@ -222,6 +222,15 @@ func open_gate(index: int) -> void:
 	motion.parallel().tween_callback(locks[index].set_disabled.bind(true)).set_delay(0.6)
 	motion.tween_callback(panel.hide)
 
+func seal_arena() -> void:
+	# Block the causeway behind the survivor, including on boss checkpoint reload.
+	var rear := gates[3]
+	rear.position.y = OFFSET.y
+	rear.show()
+	locks[3].set_deferred("disabled", false)
+	first_room = 6
+	show_rooms(false)
+
 func place(at: Vector3, kind: String) -> void:
 	var item := props.pickup(at, kind)
 	item.set_meta("kind", kind)

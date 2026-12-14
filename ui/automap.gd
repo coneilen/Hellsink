@@ -15,7 +15,7 @@ const LANE := 2.175 # Centre of the 3.65 m clearance beside each collapse.
 const TASKS := ["CYCLE AIRLOCK", "ENTER HALL", "BREAKER A", "RELAY B  /  +4 M",
 	"CLEAR HALL", "MAINTENANCE", "ENTER LAB", "ISOLATOR", "CLEAR LAB",
 	"FALLEN PASSAGE", "CROSS ABYSS", "ENTER BREACH", "SURVIVE  /  01",
-	"SURVIVE  /  02", "EXTRACT"]
+	"THE REGENT", "EXTRACT"]
 
 var _run: Run
 var _body := SystemFont.new()
@@ -228,6 +228,9 @@ func _markers() -> void:
 		var p := _point(enemy.position)
 		if p.y < -13 or p.y > WINDOW.y + 13:
 			continue
+		if enemy.is_boss():
+			_map.draw_circle(p, 18, Color(ALARM, 0.42))
+			_map.draw_arc(p, 14.0 + pulse * 2.0, 0, TAU, 36, PAPER, 2.0, true)
 		if combat:
 			_map.draw_circle(p, 9 + 4 * pulse, Color(ALARM, 0.3))
 		_map.draw_circle(p, 7, INK)

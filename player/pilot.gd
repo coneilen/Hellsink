@@ -77,6 +77,21 @@ func pulse_origin() -> Vector3:
 	return _survivor.origin()
 
 
+func equip(index: int, tint: Color) -> void:
+	_survivor.equip(index, tint)
+	_spill.light_color = tint
+
+
+func module_pose(lowering: float, charge: float) -> void:
+	_survivor.lowering = lowering
+	_survivor.charge = charge
+
+
+func view_visible(enabled: bool) -> void:
+	_survivor.visible = enabled
+	_beam.visible = enabled
+
+
 func _stick(x_axis: JoyAxis, y_axis: JoyAxis, deadzone: float) -> Vector2:
 	if _pad < 0:
 		return Vector2.ZERO

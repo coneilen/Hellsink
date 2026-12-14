@@ -5,12 +5,17 @@ extends Node3D
 const MODEL = preload("res://creatures/models/survivor.glb")
 const SURFACE = preload("res://player/relic.gdshader")
 const HILT := Vector3(0.19, -0.19, -0.385)
-const EMBER := Vector3(0.045, -0.123, -0.84)
+const Gear = preload("res://player/gear.gd")
 const VIEW_LAYER := 1 << 4
 
 var rig: Skeleton3D
 var material := ShaderMaterial.new()
-var ember_light := OmniLight3D.new()
+var lowering := 0.0
+var charge := 1.0
+var gear := Gear.new()
+var _device_light := OmniLight3D.new()
+var _time := 0.0
+var _mass := 1.0
 var _rest: Dictionary[StringName, Vector3] = {}
 var _joint: Dictionary[StringName, int] = {}
 var _lag := Vector2.ZERO
@@ -30,6 +35,8 @@ func _ready() -> void:
 	scale = Vector3.ONE * 0.31
 	var model := MODEL.instantiate()
 	add_child(model)
+	add_child(gear)
+	gear.build()
 	rig = model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
 	for i in rig.get_bone_count():
 		var joint := rig.get_bone_name(i)
@@ -56,18 +63,22 @@ func _ready() -> void:
 	bounce.light_cull_mask = VIEW_LAYER
 	bounce.position = Vector3(-0.15, 0.15, -0.36)
 	bounce.omni_range = 0.43
-	bounce.light_energy = 0.21
-	bounce.light_color = Color("e2c7a9")
+	bounce.light_energy = 0.42
+	bounce.light_color = Color("c1d7e3")
 	bounce.light_volumetric_fog_energy = 0
 	add_child(bounce)
-	ember_light.light_cull_mask = VIEW_LAYER
-	ember_light.light_volumetric_fog_energy = 0
-	ember_light.omni_range = 0.26
-	ember_light.light_color = Color("ff5627")
-	add_child(ember_light)
+	_device_light.light_cull_mask = VIEW_LAYER
+	_device_light.light_volumetric_fog_energy = 0
+	_device_light.omni_range = 0.26
+	add_child(_device_light)
+
+func equip(index: int, tint: Color) -> void:
+	gear.select(index)
+	_device_light.light_color = tint
+	_mass = [0.8, 1.23, 0.98, 1.4, 0.92, 0.72, 1.28, 0.85, 1.32, 1.65][index]
 
 func origin() -> Vector3:
-	return to_global(_carry * EMBER)
+	return gear.to_global(gear.origin())
 
 func release(strong: bool) -> void:
 	_strong = strong
@@ -108,7 +119,7 @@ func pose(dt: float, stride: float, walk: float, velocity: Vector3, mouse: Vecto
 		-0.047 * drift - 0.036 * weight + 2.1 * _lag.x + release_grip * 0.17,
 		-0.063 * drift - 0.039 * weight + 0.18 * _flinch + 0.31 * lower)
 	# Analytic critically damped response remains stable even on a long frame.
-	var omega := 19.0
+	var omega := 19.0 / sqrt(_mass)
 	var decay := exp(-omega * dt)
 	var displacement := _swing - target
 	var temp := (_swing_velocity + omega * displacement) * dt
@@ -116,11 +127,13 @@ func pose(dt: float, stride: float, walk: float, velocity: Vector3, mouse: Vecto
 	_swing = target + (displacement + temp) * decay
 	var down := smoothstep(0.73, 1.52, -look)
 	var angles := _swing + Vector3(_lag.y * 1.7 + lift - 0.065 - 0.12 * down, -0.087, -0.025)
+	angles += Vector3(-0.46, 0.055, -0.25) * lowering
 	var offset := Vector3(-weight * 0.018 - _lag.x * 0.78 + 0.047 * lower,
 		lift - _load * 0.014 - 0.011 * step - 0.52 * landing - lower * 0.077 - 0.04 * _flinch,
 		0.057 * recoil + 0.037 * lower - 0.012 * settle + 0.014 * _flinch)
 	# Pull the carried weight off-centre when looking down at the legs.
 	offset += Vector3(0.021 + 0.165 * down, -0.018 - 0.041 * down, 0)
+	offset += Vector3(0.039, -0.245, 0.067) * lowering
 	var turn := Basis.from_euler(angles)
 	_carry = Transform3D(turn, HILT + offset - turn * HILT)
 	_set_joint(&"carry", angles, offset)
@@ -135,5 +148,8 @@ func pose(dt: float, stride: float, walk: float, velocity: Vector3, mouse: Vecto
 	_set_joint(&"fingers_r", Vector3(0, 0.045 * recoil + flex * 0.35, 0))
 	material.set_shader_parameter(&"flare", flash)
 	material.set_shader_parameter(&"dread", _tension)
-	ember_light.position = _carry * EMBER + Vector3(0.015, 0.06, 0.046)
-	ember_light.light_energy = 0.115 + 0.15 * _tension + 1.34 * flash + lift * 3.0
+	_time += dt
+	gear.transform = _carry
+	gear.pose(_time, flash, charge)
+	_device_light.position = _carry * gear.origin() + Vector3(0.015, 0.06, 0.046)
+	_device_light.light_energy = 0.13 + 0.06 * _tension + 1.34 * flash + lift * 3.0

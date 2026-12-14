@@ -1,6 +1,7 @@
 extends Node3D
 
 const Run = preload("res://run.gd")
+const Loadout = preload("res://player/loadout.gd")
 const Overlay = preload("res://ui/overlay.gd")
 const Automap = preload("res://ui/automap.gd")
 const CONFIG := "user://hellsink.cfg"
@@ -148,6 +149,8 @@ func _set_mode(next: String) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if mode == "title":
 		menu_camera.make_current()
+	elif run.fields.guiding():
+		run.fields.drone.make_current()
 	else:
 		run.pilot.camera.make_current()
 
@@ -159,9 +162,22 @@ func _process(_dt: float) -> void:
 		var t := Time.get_ticks_msec() * 0.00022
 		menu_camera.position = Run.Facility.OFFSET + Vector3(-2.8 + sin(t), 2.2 + 0.24 * cos(t), -44.0)
 		menu_camera.look_at(Run.Facility.OFFSET + Vector3(-8.5, 6.4, -62.0))
+	var loadout := run.loadout
+	var slot := loadout.slot
+	var contacts: Array[Vector2] = []
+	if loadout.scan_left > 0:
+		var view := get_viewport().get_camera_3d()
+		for foe in run.enemies:
+			var point := foe.position + Vector3.UP * foe.HEIGHT[foe.kind]
+			if not view.is_position_behind(point):
+				contacts.append(view.unproject_position(point) / get_viewport().get_visible_rect().size)
 	hud.update_view({
 		"mode": mode, "health": run.health, "armor": run.armor, "dash": run.pilot.dash_ready,
-		"burst": 1.0 - run.burst_cd / Run.BURST_CD, "shift": 1.0 - run.shift_cd / Run.SHIFT_CD,
+		"shift": 1.0 - run.shift_cd / Run.SHIFT_CD, "slot": slot, "slot_name": Loadout.NAMES[slot],
+		"accent": Loadout.COLORS[slot], "primary": Loadout.PRIMARY[slot], "secondary": Loadout.SECONDARY[slot],
+		"primary_ready": loadout.primary_ready(), "alt_ready": loadout.alt_ready(), "switch_left": loadout.switch_left,
+		"boss_hp": run.boss_health(), "boss_phase": run.boss_phase, "scan_left": loadout.scan_left,
+		"shield_left": loadout.shield_left, "guiding": run.fields.guiding(), "contacts": contacts, "special": loadout.hint(),
 		"objective": run.objective, "prompt": run.prompt, "toast": run.toast if run.toast_left > 0 else "",
 		"hurt": run.hurt, "hit": run.hit, "kills": run.kills, "total": run.total, "secrets": run.secrets,
 		"time": run.elapsed, "fps": Engine.get_frames_per_second() if show_fps else 0,
@@ -192,6 +208,11 @@ func _input(event: InputEvent) -> void:
 				_quit()
 		"play":
 			if pause: _set_mode("pause")
+			elif key >= KEY_1 and key <= KEY_9: run.loadout.select(key - KEY_1)
+			elif key == KEY_0: run.loadout.select(9)
+			elif mouse == MOUSE_BUTTON_WHEEL_UP or pad == JOY_BUTTON_DPAD_LEFT: run.loadout.select(run.loadout.slot - 1)
+			elif mouse == MOUSE_BUTTON_WHEEL_DOWN or pad == JOY_BUTTON_DPAD_RIGHT: run.loadout.select(run.loadout.slot + 1)
+			elif key == KEY_R or pad == JOY_BUTTON_Y: run.loadout.select(run.loadout.previous)
 			elif key == KEY_E or pad == JOY_BUTTON_X: run.interact_requested = true
 			elif key == KEY_Q or pad == JOY_BUTTON_RIGHT_SHOULDER: run.shift()
 			elif mouse == MOUSE_BUTTON_RIGHT: run.burst_requested = true

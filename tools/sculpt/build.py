@@ -242,7 +242,7 @@ class Creature:
 
 if __name__ == '__main__':
     OUTPUT.mkdir(exist_ok=True)
-    for species in sys.argv[1:] or ('hollow', 'skitter', 'cantor', 'survivor'):
+    for species in sys.argv[1:] or ('hollow', 'skitter', 'cantor', 'survivor', 'lancer', 'brood', 'wraith', 'regent'):
         model = Creature()
         importlib.import_module(species).sculpt(model)
         model.bake(OUTPUT / (species+'.glb'))

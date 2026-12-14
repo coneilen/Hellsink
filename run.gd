@@ -10,15 +10,18 @@ const Effects = preload("res://player/effects.gd")
 const Viscera = preload("res://creatures/viscera.gd")
 const Remains = preload("res://creatures/collapse.gd")
 const Audio = preload("res://audio/sound.gd")
-const BURST_CD := 3.2
+const Loadout = preload("res://player/loadout.gd")
+const Fields = preload("res://player/fields.gd")
 const SHIFT_CD := 12.0
 const WAVES := [
 	[Vector3(0,0,-15), Vector3(-6,1,-21), Vector3(5,0,-24)],
-	[Vector3(3,1,-10), Vector3(3,0,-21), Vector3(1,2,-26), Vector3(-8,0,-25)],
-	[Vector3(-8,0,-39), Vector3(3,1,-45), Vector3(10,1,-48), Vector3(-2,2,-53), Vector3(7,0,-55)],
-	[Vector3(0,2,-58), Vector3(7,2,-37), Vector3(-9,1,-54), Vector3(8,1,-56), Vector3(-3,0,-39), Vector3(4,0,-50)],
-	[Vector3(3,1,-66)],
-	[Vector3(-3,0,-57)]
+	[Vector3(3,1,-10), Vector3(3,3,-21), Vector3(1,2,-26), Vector3(-8,0,-25)],
+	[Vector3(-8,0,-39), Vector3(3,4,-45), Vector3(10,1,-48), Vector3(-2,5,-53), Vector3(7,3,-55)],
+	[Vector3(0,6,-51), Vector3(8,1,-37), Vector3(-9,1,-54), Vector3(-3,0,-39), Vector3(9,3,-53)],
+	[Vector3(3,4,-66)],
+	[Vector3(-3,5,-57), Vector3(0,1,-74)],
+	[Vector3(8,4,-55), Vector3(-10,0,-43), Vector3(4,1,-40), Vector3(-3,2,-58)],
+	[Vector3(-10,3,-55), Vector3(9,5,-46), Vector3(-3,1,-38), Vector3(4,0,-56), Vector3(-10,4,-37)]
 ]
 
 var facility := Facility.new()
@@ -26,9 +29,14 @@ var pilot := Pilot.new()
 var fx := Effects.new()
 var viscera := Viscera.new()
 var audio := Audio.new()
+var loadout := Loadout.new()
+var fields := Fields.new()
 var enemies: Array[Enemy] = []
 var _waiting: Array[Enemy] = []
-var orbs: Array[Node3D] = []
+var boss: Enemy
+var boss_phase := 0
+var _boss_down := false
+var _reinforce := 0.0
 var health := 100
 var armor := 25
 var kills := 0
@@ -42,8 +50,6 @@ var toast := ""
 var toast_left := 0.0
 var hurt := 0.0
 var hit := 0.0
-var burst_cd := 0.0
-var pulse_cd := 0.0
 var shift_cd := 0.0
 var slow_time := 0.0
 var invincible := 0.0
@@ -51,6 +57,7 @@ var active := false
 var interact_requested := false
 var pulse_requested := false
 var burst_requested := false
+var _held_trigger := false
 var warning_stage := 0
 var echo_left := 0.0
 var echo_pos := Vector3.ZERO
@@ -73,6 +80,8 @@ func _ready() -> void:
 	add_child(fx)
 	add_child(viscera)
 	add_child(audio)
+	add_child(fields)
+	loadout.setup(self)
 	pilot.position = Vector3(0, 0.05, 4.4)
 	add_child(pilot)
 	pilot.sound.connect(audio.cue)
@@ -99,12 +108,15 @@ func resume_checkpoint(state: Dictionary) -> void:
 	for enemy in _waiting:
 		enemy.queue_free()
 	_waiting.clear()
-	# Previous releases saved only after the reactor. They now resume at
-	# maintenance rather than skipping the investigation and the two lab kills.
-	var deep: bool = state.get("place", "service") == "breach"
+	var place: String = state.get("place", "service")
+	var deep := place in ["breach", "regent"]
 	phase = 11 if deep else 6
 	secrets = state.secrets
-	kills = state.kills
+	# Older saves had a different roster. Score the completed encounters using
+	# this version's wave sizes, rather than importing an obsolete kill total.
+	kills = WAVES[0].size() + WAVES[1].size()
+	if deep: kills += WAVES[4].size() + WAVES[5].size()
+	loadout.select(int(state.get("slot", 0)), true)
 	elapsed = state.time
 	health = maxi(75, state.health)
 	armor = maxi(25, state.armor)
@@ -118,12 +130,17 @@ func resume_checkpoint(state: Dictionary) -> void:
 	_deepest = -pilot.position.z
 	facility.follow(pilot.position.z)
 	facility.show_rooms(false)
-	_update_route(false)
-	_notify("CHECKPOINT  /  THE BREACH" if deep else "CHECKPOINT  /  MAINTENANCE")
+	if place == "regent":
+		kills += WAVES[2].size()
+		pilot.position.z = -163.0
+		_begin_finale(false)
+	else:
+		_update_route(false)
+		_notify("CHECKPOINT  /  THE BREACH" if deep else "CHECKPOINT  /  MAINTENANCE")
 
 func _checkpoint(place: String) -> void:
-	checkpoint_reached.emit({"time": elapsed, "kills": kills, "secrets": secrets, "health": health, "armor": armor, "place": place})
-	_notify("CHECKPOINT  /  THE BREACH" if place == "breach" else "CHECKPOINT  /  MAINTENANCE")
+	checkpoint_reached.emit({"time": elapsed, "kills": kills, "secrets": secrets, "health": health, "armor": armor, "place": place, "slot": loadout.slot})
+	_notify("CHECKPOINT  /  " + place.to_upper())
 
 func _physics_process(dt: float) -> void:
 	if not active:
@@ -136,8 +153,7 @@ func _physics_process(dt: float) -> void:
 	hurt = maxf(0, hurt - dt * 2.3)
 	hit = maxf(0, hit - dt * 6)
 	invincible = maxf(0, invincible - dt)
-	burst_cd = maxf(0, burst_cd - dt)
-	pulse_cd = maxf(0, pulse_cd - dt)
+	loadout.tick(dt)
 	shift_cd = maxf(0, shift_cd - dt)
 	slow_time = maxf(0, slow_time - dt)
 	var speed := 0.24 if slow_time > 0 else 1.0
@@ -145,15 +161,25 @@ func _physics_process(dt: float) -> void:
 		enemy.slow = speed
 	facility.environment.ambient_light_color = Color("72b3bc") if slow_time > 0 else Facility.AMBIENT
 	_haunt(dt)
-	_move_orbs(dt * speed)
+	fields.tick(dt, speed)
+	if boss_phase > 0: _regent_tick(dt)
 	if not active:
 		return
-	if pulse_requested or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or pilot.trigger_down(JOY_AXIS_TRIGGER_RIGHT):
-		pulse()
-	if burst_requested or pilot.trigger_down(JOY_AXIS_TRIGGER_LEFT):
-		burst()
-	pulse_requested = false
-	burst_requested = false
+	var right := pilot.trigger_down(JOY_AXIS_TRIGGER_RIGHT)
+	var left := pilot.trigger_down(JOY_AXIS_TRIGGER_LEFT)
+	if fields.guiding():
+		if pulse_requested or burst_requested or ((right or left) and not _held_trigger):
+			fields.trigger_nova()
+		pulse_requested = false
+		burst_requested = false
+	elif loadout.can_fire():
+		if pulse_requested or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or right:
+			pulse()
+		if burst_requested or left:
+			burst()
+		pulse_requested = false
+		burst_requested = false
+	_held_trigger = right or left
 	_collect()
 	_update_route(interact_requested)
 	interact_requested = false
@@ -188,7 +214,11 @@ func _haunt(dt: float) -> void:
 	if rupture_delay > 0:
 		rupture_delay = maxf(0.0, rupture_delay - dt)
 		if rupture_delay == 0:
+			boss_phase = 1
+			audio.set_boss_phase(1)
+			audio.cue("roar", Facility.OFFSET + Vector3(0,3,-51))
 			_spawn(3)
+			_notify("THE REGENT  /  CONTACT")
 
 func _near(at: Vector3, radius := 2.6) -> bool:
 	return pilot.position.distance_squared_to(at) < radius * radius
@@ -286,7 +316,7 @@ func _update_route(use: bool) -> void:
 		10:
 			objective = "Cross the suspended causeway"
 			if _near(Vector3(0,-8,-158), 3.4):
-				prompt = "[E]   SOUND THE MOURNING BELL"
+				prompt = "[E]   SYNC SUIT TO SEAL"
 				if use:
 					pilot.pulse(true)
 					audio.cue("bell")
@@ -299,60 +329,102 @@ func _update_route(use: bool) -> void:
 				_spawn(2)
 				phase = 12
 		12:
-			objective = "Survive the breach"
+			objective = "Clear the breach  /  %d left" % enemies.size()
 			if enemies.is_empty():
-				# Let the score fall silent before anything moves again.
-				audio.cue("scratch", Facility.OFFSET + Vector3(-6, 3, -51))
-				echo_pos = pilot.position + pilot.basis.z * 2.4 + Vector3.UP
-				echo_left = 1.55
-				rupture_delay = 2.85
-				phase = 13
+				_begin_finale(true)
 		13:
 			if rupture_delay > 0:
-				objective = "Listen"
+				objective = "Massive contact beneath the eclipse"
 				return
-			objective = "Seal the rupture  /  %d left" % enemies.size()
-			if enemies.is_empty():
+			objective = "Defeat the Regent" if not _boss_down else "Clear the guard  /  %d left" % enemies.size()
+			if _boss_down and boss_phase == 3 and enemies.is_empty():
+				fields.silence()
+				audio.set_boss_phase(0)
+				audio.set_intensity(false)
+				boss_phase = 0
 				_open(4)
 				phase = 14
 		14:
-			objective = "Extract beneath the eclipse"
+			objective = "Regent destroyed  /  Extract"
 			if _near(Facility.OFFSET + Vector3(0, 0, -62)):
 				prompt = "[E]   EXTRACT"
 				if use:
 					_end(true)
 
+func _begin_finale(save: bool) -> void:
+	phase = 13
+	fields.silence()
+	if pilot.position.z > -161.0:
+		pilot.position = Vector3(0, -7.95, -163)
+	facility.seal_arena()
+	health = 100
+	armor = maxi(75, armor)
+	if save: _checkpoint("regent")
+	audio.cue("scratch", Facility.OFFSET + Vector3(-6, 3, -51))
+	echo_pos = pilot.position + pilot.basis.z * 2.4 + Vector3.UP
+	echo_left = 1.55
+	rupture_delay = 2.85
+
+func boss_health() -> float:
+	return boss.health_fraction() if is_instance_valid(boss) and not _boss_down else -1.0
+
+func _regent_tick(dt: float) -> void:
+	_reinforce = maxf(0.0, _reinforce - dt)
+	if boss_phase >= 3 or _reinforce > 0: return
+	if boss_health() > (3 - boss_phase) / 3.0: return
+	boss_phase += 1
+	_reinforce = 1.25
+	_spawn(6 if boss_phase == 2 else 7)
+	audio.set_boss_phase(boss_phase)
+	audio.cue("roar")
+	_notify("RIFT SURGE  /  GUARD INBOUND" if boss_phase == 2 else "FINAL SURGE  /  HOLD THE BREACH")
+	# Finite resupply at each surge. Stay clear of the four buttresses.
+	var side := 1.0 if boss_phase == 2 else -1.0
+	facility.place(Vector3(side * 9.0, -8, -174), "health")
+	facility.place(Vector3(-side * 9.0, -8, -174), "armor")
+
 func _make_enemy(entry: Vector3, offset := Vector3.ZERO) -> Enemy:
 	# Each entry encodes (x, archetype, z); all spawn on the lower deck.
 	var enemy := Enemy.new()
 	enemy.position = offset + Vector3(entry.x, 0.05, entry.z)
+	if phase == 13 and enemy.position.distance_to(pilot.position) < 5.0:
+		enemy.position.z = -166.0 if pilot.position.z < -174.0 else -182.0
 	add_child(enemy)
 	enemy.setup(int(entry.y), pilot)
+	if enemy.is_boss(): boss = enemy
 	enemy.harm.connect(_damage)
 	enemy.sound.connect(audio.cue)
-	enemy.orb.connect(_orb)
+	enemy.orb.connect(fields.missile.bind(0))
+	enemy.missile.connect(fields.missile)
+	enemy.hazard.connect(fields.hazard)
 	enemy.fallen.connect(_fallen.bind(enemy))
 	return enemy
 
 func _spawn(index: int) -> void:
 	audio.set_intensity(index != 4)
-	var offset := Facility.OFFSET if index in [2,3] else Vector3.ZERO
+	var offset := Facility.OFFSET if index in [2,3,6,7] else Vector3.ZERO
 	for entry: Vector3 in WAVES[index]:
 		var enemy := _make_enemy(entry, offset)
 		enemies.append(enemy)
-		if index == 3:
+		if index in [3,6,7]:
+			enemy.stir_after = 0.95 if enemy.is_boss() else 0.65
 			fx.rift(enemy.position)
 
 func _fallen(at: Vector3, skin: Node3D, impulse: Vector3, enemy: Enemy) -> void:
 	enemies.erase(enemy)
 	kills += 1
+	if enemy.is_boss():
+		_boss_down = true
+		fields.silence()
+		audio.cue("regent_down")
+		fx.ring_fx(at, 10.0, Color("ff5722"))
 	var remains := Remains.new()
 	add_child(remains)
 	remains.landed.connect(_landed, CONNECT_ONE_SHOT)
 	remains.begin(skin, enemy.kind, enemy.velocity, impulse)
 	viscera.rupture(at, enemy.kind)
 	audio.cue("fall", at)
-	if enemies.is_empty():
+	if enemies.is_empty() and boss_phase == 0:
 		audio.set_intensity(false)
 
 func _landed(at: Vector3, kind: int) -> void:
@@ -360,7 +432,7 @@ func _landed(at: Vector3, kind: int) -> void:
 	viscera.pool(at, kind)
 
 func _damage(amount: int) -> void:
-	if not active or invincible > 0:
+	if not active or invincible > 0 or loadout.shield_left > 0.0:
 		return
 	invincible = 0.36
 	var absorbed := mini(armor, ceili(amount * 0.7))
@@ -374,6 +446,8 @@ func _damage(amount: int) -> void:
 
 func _end(won: bool) -> void:
 	active = false
+	fields.let_go()
+	audio.set_boss_phase(0)
 	audio.set_intensity(false)
 	audio.cue("win" if won else "death")
 	finished.emit(won)
@@ -404,42 +478,10 @@ func _trace(origin: Vector3, end: Vector3, mask: int) -> Dictionary:
 	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(origin, end, mask))
 
 func pulse() -> void:
-	if pulse_cd > 0: return
-	pulse_cd = 0.16
-	var camera := pilot.camera
-	var eye := camera.global_position
-	var end := eye - camera.global_basis.z * 70
-	var result := _trace(eye, end, 5)
-	if not result.is_empty():
-		end = result.position
-		if result.collider is Enemy:
-			result.collider.take_hit(22, eye.direction_to(end) * 2.25)
-			if not result.collider.is_queued_for_deletion():
-				viscera.mist(end, eye.direction_to(end))
-			hit = 1.0
-			audio.cue("impact", end)
-	fx.beam(pilot.pulse_origin(), end, false)
-	pilot.pulse(false)
-	audio.cue("pulse")
+	loadout.primary()
 
 func burst() -> void:
-	if burst_cd > 0: return
-	burst_cd = BURST_CD
-	var center := pilot.global_position + Vector3.UP
-	fx.nova(center)
-	pilot.pulse(true)
-	audio.cue("burst")
-	for enemy: Enemy in enemies.duplicate():
-		var at := enemy.global_position + Vector3.UP
-		if center.distance_to(at) <= 7.0 and _trace(center, at, 1).is_empty():
-			fx.beam(center, at, true)
-			enemy.take_hit(88, center.direction_to(at) * 4.65 + Vector3.UP * 1.3)
-			if not enemy.is_queued_for_deletion():
-				viscera.mist(at, center.direction_to(at))
-			hit = 1.0
-	for orb: Node3D in orbs.duplicate():
-		if center.distance_to(orb.position) < 7.0:
-			_disperse(orb)
+	loadout.secondary()
 
 func shift() -> void:
 	if shift_cd > 0: return
@@ -447,27 +489,3 @@ func shift() -> void:
 	slow_time = 3.5
 	audio.cue("shift")
 	_notify("TIME FRACTURE")
-
-func _orb(at: Vector3, direction: Vector3) -> void:
-	var orb := fx.orb()
-	orb.global_position = at
-	orb.set_meta("velocity", direction.normalized() * 8.0)
-	orb.set_meta("expiry", elapsed + 10.0)
-	orbs.append(orb)
-
-func _move_orbs(dt: float) -> void:
-	for orb: Node3D in orbs.duplicate():
-		var velocity: Vector3 = orb.get_meta("velocity")
-		var next := orb.global_position + velocity * dt
-		var contact := _trace(orb.global_position, next, 3)
-		if contact.get("collider") == pilot:
-			_damage(14)
-		if not contact.is_empty() or elapsed > orb.get_meta("expiry"):
-			_disperse(orb)
-		else:
-			orb.global_position = next
-
-func _disperse(orb: Node3D) -> void:
-	orbs.erase(orb)
-	fx.dissolve(orb.global_position)
-	orb.queue_free()

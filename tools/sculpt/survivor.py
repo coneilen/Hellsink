@@ -1,15 +1,14 @@
-"""The Mourning Bell. Dimensions below are millimetres in the camera's rest frame."""
+"""Orbital marine pressure suit. Millimetres in the camera's rest frame."""
 import numpy as np
 
-from build import lattice, normals, pigment, surface_net, unit
+from build import MATERIALS, lattice, normals, pigment, surface_net, unit
 
 
-# Local names for the eight paint slots shared with the bestiary's GLB writer.
-SKIN, IRON, BONE, LEATHER, COAL, CLOTH, STONE, NAIL = (
-    'hide', 'horn', 'bone', 'wet', 'eye', 'fur', 'void', 'claw')
-STEEL, BRASS, GOLD, OXIDE = '485058', 'af673c', 'e9a967', '426e63'
-IVORY, ROOT, ROCK = 'dbc199', '8c6345', '28252e'
-FLESH, FLUSH, PALE = 'c68b6a', 'b86751', 'dda080'
+# In UV slot order, shared with player/relic.gdshader.
+GRIP, ALLOY, CERAMIC, RUBBER, LED, FABRIC, COMPOSITE, INK = MATERIALS
+PALM, FLEX, SEAM = '191e26', '313c4a', '46515f'
+SEAL, GRAPHITE, STEEL = '161b22', '354152', '788691'
+WHITE, ORANGE, BLACK = 'd9d8ce', 'fa641b', '151c23'
 TAU = np.pi * 2
 
 
@@ -38,15 +37,11 @@ class Part:
     def at(self, xyz):
         return self.origin + np.asarray(xyz) @ self.axes.T
 
-    def line(self, path, widths, color, mat=IRON, sides=8, steps=2):
+    def line(self, path, widths, color, mat=ALLOY, sides=8, steps=2):
         widths = np.broadcast_to(widths, len(path))
         self.m.tube(self.joint, self.at(path)*.001, widths*.001, color, mat, sides, steps)
 
-    def oval(self, center, radii, color, mat=IRON, axes=np.eye(3)):
-        self.m.oval(self.joint, self.at(center)*.001, np.array(radii)*.001,
-                    color, mat, self.axes @ axes)
-
-    def mesh(self, grid, color, mat, closed=True):
+    def mesh(self, grid, color, mat, closed=True, detail=0.):
         rows, sides = grid.shape[:2]
         triangles = lattice(rows, sides)
         if closed:
@@ -55,23 +50,28 @@ class Part:
             triangles = np.vstack((triangles, cap, cap[:, ::-1] + (rows-1)*sides))
         else:
             triangles = triangles.reshape(-1, sides, 2, 3)[:, :-1].reshape(-1, 3)
-        self.m._emit(self.joint, self.at(grid)*.001, triangles, color, mat)
+        self.m._emit(self.joint, self.at(grid)*.001, triangles, color, mat, detail)
 
-    def turning(self, profile, color, mat=IRON, flutes=0, depth=.08, sides=32):
-        """Turn a bevelled profile about local Z; optional deeply chased flutes."""
+    def turning(self, profile, color, mat=ALLOY, sides=40):
         z, r = np.array(profile).T[:, :, None]
         t = np.arange(sides)*TAU/sides
-        if flutes:
-            r = r*(1 + depth*np.cos(t*flutes))
         self.mesh(np.stack(np.broadcast_arrays(r*np.cos(t), r*np.sin(t), z), -1), color, mat)
 
+    def block(self, center, size, color, mat, bevel=1.):
+        """Clipped corners and a narrow highlight around the front (+Z) face."""
+        w, h, d = np.asarray(size)*.5
+        b = min(bevel, w*.45, h*.45, d*.85)
+        rows = []
+        for z, inset in [(-d,b), (-d+b,0), (d-b,0), (d-.2*b,.6*b), (d,b)]:
+            x, y = w-inset, h-inset
+            c = min(2*b-inset, x*.65, y*.65)
+            rows.append([(x,y-c,z), (x-c,y,z), (c-x,y,z), (-x,y-c,z),
+                         (-x,c-y,z), (c-x,-y,z), (x-c,-y,z), (x,c-y,z)])
+        self.mesh(np.array(rows)+center, color, mat)
 
-def palm(hand, masses, veins, scar):
-    """Merge the heel, metacarpals, thenar pad and thumb web on a fine local grid.
 
-    Each stroke is a chain of tapered capsules. The same field lets the narrow
-    surface details follow the actual contours rather than floating on top.
-    """
+def palm(hand, masses, seams):
+    """Merge the heel, metacarpals, thenar pad and thumb web on a fine local grid."""
     pitch = 1.45
     points = np.vstack([path for _, path in masses])
     low = (points[:, :3] - points[:, 3:]).min(0) - 9
@@ -97,35 +97,23 @@ def palm(hand, masses, veins, scar):
     p, f, tint = surface_net(field, paint)
     p = hand.at(low+p*pitch)*.001
     n = normals(p, f)
-    hand.m._emit(hand.joint, p, f, tint, SKIN, normal=n)
+    hand.m._emit(hand.joint, p, f, tint, GRIP, normal=n)
 
-    def settle(path, inset):
-        pts = hand.at(curve(path))*.001
-        # Snap to a locally averaged skin plane, retaining sub-voxel relief.
-        out = []
-        for pt in pts:
-            d = ((pt-p)**2).sum(1)
-            idx = np.argpartition(d, 9)[:9]
+    # Project the welded welts and short contrasting stitches onto the glove.
+    for path in seams:
+        track = []
+        for pt in hand.at(curve(path, 5))*.001:
+            idx = np.argpartition(((pt-p)**2).sum(1), 9)[:9]
             normal = unit(n[idx].mean(0))
-            out.append(pt + normal*(np.dot(p[idx].mean(0)-pt, normal)-inset*.001))
-        return np.array(out)
-
-    for i, path in enumerate([*veins, scar]):
-        healed = i == len(veins)
-        track = settle(path, .2 if healed else .65)
-        widths = np.sin(np.linspace(0, np.pi, len(track)))**.45
-        hand.m.tube(hand.joint, track, .00014+widths*(.00065 if healed else .001),
-                    'e4af94' if healed else '998168', SKIN, 7, 1)
-    for point in scar[1:-1]:
-        bead = settle([point, np.array(point)+.1], -.35)[0]
-        hand.m.oval(hand.joint, bead, (.00072, .00085, .00066), 'edbda2', NAIL)
+            track.append(pt + normal*np.dot(p[idx].mean(0)-pt, normal))
+        hand.m.tube(hand.joint, track, np.full(len(track), .00125), FLEX, RUBBER, 7, 1)
+        for i in range(1, len(track)-1, 2):
+            hand.m.tube(hand.joint, track[i:i+2], [.00134, .00134], SEAM, FABRIC, 6, 1)
 
 
 def digit(part, path, across, size=1., thumb=False):
-    """A fleshy, flattened pad opposite a tighter dorsal curve. Each section is
-    (position, half breadth, depth, blush). Keep the nail on the distal plane.
-    """
-    sections = curve(path, 3)
+    """Keep the original contact pad. All protective layers face away from the grip."""
+    sections = curve(path)
     spine = sections[:, :3]
     bend = unit(np.gradient(spine, axis=0))
     dorsal = unit(np.cross(bend, across))
@@ -141,297 +129,202 @@ def digit(part, path, across, size=1., thumb=False):
                 + dorsal[i]*((h[i]+height)*y)[..., None])
 
     grid = np.array([surface(i, theta) for i in range(len(spine))])
-    blush = np.clip(sections[:, 5:6] + .15*np.sin(theta), 0, 1)
-    tint = pigment(PALE) + blush[..., None]*(pigment(FLUSH)-pigment(PALE))
-    part.mesh(grid, tint.reshape(-1, 3), SKIN)
+    fabric = np.clip(.42+np.sin(theta), 0, 1)[:, None]
+    colors = pigment(PALM) + fabric*(pigment(FLEX)-pigment(PALM))
+    part.mesh(grid, np.tile(colors, (len(spine), 1)), FABRIC)
 
-    # Broken, slightly skewed transverse knuckle folds.
-    for k in (3, 6) if not thumb else (3,):
-        for j in (-1, 1):
-            i = 3*k+j
-            angles = np.linspace(.78+.18*j, 2.3+.09*j, 6)
-            crease = surface(i, angles, -.17)
-            crease += np.linspace(-.55, .55, 6)[:, None]*bend[i]
-            part.line(crease, [.1, .37, .41, .4, .29, .1], '854931', SKIN, 5, 1)
+    # Ribbed stretch zones at the interphalangeal joints. Leave open gutters
+    # between the scales so the silhouette follows the curled finger beneath.
+    for joint in ([9] if thumb else [9, 18]):
+        for i in range(joint-1, joint+2):
+            rib = surface(i, np.linspace(.36, np.pi-.36, 10), .15)
+            part.line(rib, [.24,.56,.75,.81,.81,.81,.81,.75,.56,.24], SEAM, FABRIC, 6, 1)
 
-    # Domed, squared nail with a dark packed edge and a thin chipped free rim.
-    tip = len(spine)-1
-    start = tip-11 if thumb else tip-9
-    plate = []
-    colors = []
-    for i in range(start, tip-1):
-        span = min(.85, .49+.24*(i-start), .58+.26*(tip-2-i))
-        arc = np.linspace(np.pi/2-span, np.pi/2+span, 9)
-        row = surface(i, arc, .38)
-        row += np.sin(np.linspace(0, np.pi, 9))[:, None]*dorsal[i]*.42
-        plate.append(row)
-        col = 'cb9580' if i < tip-3 else ('604535' if i == tip-3 else 'dec29b')
-        colors.extend([pigment('855344'), *[pigment(col)]*7, pigment('774435')])
-    part.mesh(np.array(plate), np.array(colors), NAIL, False)
-    part.line(plate[0], [.22, .4, .49, .53, .54, .51, .47, .35, .18], 'db9277', SKIN, 5, 1)
-    part.line(plate[-1], [.12, .31, .32, .23, .36, .41, .39, .32, .12], 'dcc7a4', NAIL, 5, 1)
+    for first, last in ([(2,7), (11,21)] if thumb else [(0,7), (11,16), (20,27)]):
+        plate, paint = [], []
+        for i in range(first, last+1):
+            end = min(i-first, last-i)
+            span = .73 if end == 0 else (.94 if end == 1 else 1.03)
+            t = np.linspace(-1, 1, 11)
+            lift = np.minimum(1., np.minimum(end, (1-abs(t))*5))
+            height = -.45 + lift*(2.5 if first else 3.35)*size
+            plate.append(surface(i, np.pi/2+t*span, height))
+            paint.append(pigment(SEAL) + lift[:, None]*(pigment(GRAPHITE)-pigment(SEAL)))
+        part.mesh(np.array(plate), np.vstack(paint), COMPOSITE, False)
+        part.line(plate[1][2:-2], [.25,.52,.57,.57,.57,.52,.25], SEAM, RUBBER, 6, 1)
 
 
 def hands(left, right, lf, rf):
-    # The supporting palm faces up. Its thumb rests along the near shoulder of
-    # the wrap; the index through little finger curl up the opposite flank.
+    # Support palm up, fingers curling around the local Z axis.
     palm(left, [
-        (FLESH, [(-96,-25,19,23), (-74,-25,13,24), (-51,-27,6,19)]),
-        (FLESH, [(-82,-24,0,16), (-52,-24,-21,18), (-22,-32,-29,14), (-3,-33,-31,11)]),
-        (PALE, [(-60,-27,-7,16), (-34,-31,-10,15), (0,-34,-10,12)]),
-        (FLESH, [(-71,-26,21,19), (-39,-30,12,15), (-4,-34,11,11)]),
-        (FLUSH, [(-69,-24,32,14), (-35,-28,30,15), (-8,-33,30,10)]),
-        (FLESH, [(-69,-17,-3,18), (-51,-9,-16,19), (-37,3,-30,14)]),
-        (PALE, [(-46,-13,-32,13), (-32,-9,-36,10), (-26,-21,-35,9)])],
-        [[(-87,-3,15), (-72,-1,10), (-66,-1,4), (-56,6,-7), (-46,9,-14)],
-         [(-70,-1,9), (-60,-3,14), (-49,-10,19), (-40,-12,19)]],
-        [(-64,0,-12), (-57,5,-7), (-54,6,-3), (-51,6,2), (-46,4,7)])
-    digit(left, [(-55,-11,-16,13,12,.2), (-46,0,-25,15,14,.32),
-                 (-36,11,-33,13,13,.5), (-28,19,-40,12.4,12,.73),
-                 (-22,24,-45,11,11,.42), (-16,27,-49,11,10.6,.37),
-                 (-10,29,-52,10,9.6,.58), (-6,29,-54,7.4,7,.64),
-                 (-3,29,-55,2.3,2.1,.58)], (-.62,0,-.78), thumb=True)
+        (FLEX, [(-96,-25,19,23), (-74,-25,13,24), (-51,-27,6,19)]),
+        (PALM, [(-82,-24,0,16), (-52,-24,-21,18), (-22,-32,-29,14), (-3,-33,-31,11)]),
+        (PALM, [(-60,-27,-7,16), (-34,-31,-10,15), (0,-34,-10,12)]),
+        (PALM, [(-71,-26,21,19), (-39,-30,12,15), (-4,-34,11,11)]),
+        (FLEX, [(-69,-24,32,14), (-35,-28,30,15), (-8,-33,30,10)]),
+        (FLEX, [(-69,-17,-3,18), (-51,-9,-16,19), (-37,3,-30,14)]),
+        (PALM, [(-46,-13,-32,13), (-32,-9,-36,10), (-26,-21,-35,9)])],
+        [[(-77,-4,20), (-64,-3,16), (-52,0,4), (-43,9,-16), (-33,14,-29)],
+         [(-70,-9,33), (-55,-13,35), (-36,-16,39), (-18,-24,37), (-8,-30,39)]])
+    digit(left, [(-55,-11,-16,13,12), (-46,0,-25,15,14),
+                 (-36,11,-33,13,13), (-28,19,-40,12.4,12),
+                 (-22,24,-45,11,11), (-16,27,-49,11,10.6),
+                 (-10,29,-52,10,9.6), (-6,29,-54,7.4,7),
+                 (-3,29,-55,2.3,2.1)], (-.62,0,-.78), thumb=True)
     for z, s, reach, rise in [(-31,1.,0,0), (-10,1.04,2,3), (11,.97,0,1), (30,.85,-5,-6)]:
-        digit(lf, [(-18,-32,z,9,8,.25), (-3,-34,z,11,11,.46),
-                   (14,-32,z,10,10,.24), (26,-23,z,10.5,10.4,.68),
-                   (30,-15,z,9.6,9.4,.41), (31,-4+rise,z,9,9,.26),
-                   (29,8+rise,z,9.5,9.2,.72), (24,16+rise,z,8.8,8.6,.37),
-                   (18-reach,21+rise,z,8.7,8.5,.33), (12-reach,24+rise,z,7,6.7,.47),
-                   (8-reach,25+rise,z,2,2,.68)], (0,0,1), s)
+        digit(lf, [(-18,-32,z,9,8), (-3,-34,z,11,11),
+                   (14,-32,z,10,10), (26,-23,z,10.5,10.4),
+                   (30,-15,z,9.6,9.4), (31,-4+rise,z,9,9),
+                   (29,8+rise,z,9.5,9.2), (24,16+rise,z,8.8,8.6),
+                   (18-reach,21+rise,z,8.7,8.5), (12-reach,24+rise,z,7,6.7),
+                   (8-reach,25+rise,z,2,2)], (0,0,1), s)
 
-    # The rear hand is rolled into the vertical crook. Fan the metacarpals
-    # from the wrist; leave a soft hollow between the heel and thenar pad.
+    # The rear hand is rolled about its local Y axis.
     palm(right, [
-        (FLESH, [(48,-39,78,24), (41,-30,59,24), (32,-20,42,21)]),
-        (FLUSH, [(33,-37,56,16), (25,-31,27,18), (30,-31,-7,12)]),
-        (FLESH, [(46,-31,51,17), (37,-12,18,16), (35,-12,-11,12)]),
-        (FLESH, [(46,-20,53,17), (35,8,20,16), (35,9,-12,13)]),
-        (PALE, [(40,-9,49,16), (34,22,22,15), (33,30,-11,12)]),
-        (FLESH, [(31,-21,48,21), (20,-6,39,20), (13,13,36,17)]),
-        (FLESH, [(28,12,28,15), (20,26,22,13), (6,29,25,11)])],
-        [[(46,-25,79), (40,-16,70), (42,-9,62), (39,3,54), (35,14,44), (37,25,36)],
-         [(40,2,55), (46,8,46), (49,13,35), (47,26,25), (46,30,15)],
-         [(34,-31,73), (29,-25,71), (21,-20,65), (13,-14,55)]],
-        [(31,-13,64), (26,-9,61), (24,-4,60), (19,2,57), (15,4,55)])
-    digit(right, [(29,-8,39,15,14,.24), (19,7,40,16,15,.26),
-                  (8,17,39,13.5,13.2,.44), (-5,25,35,13,12.8,.7),
-                  (-14,27,32,11.8,11.2,.42), (-21,27,27,11.4,11,.37),
-                  (-27,25,21,10.6,10.5,.45), (-30,23,16,8,7.7,.58),
-                  (-31,22,13,2.7,2.5,.6)], (0,-1,0), thumb=True)
+        (FLEX, [(48,-39,78,24), (41,-30,59,24), (32,-20,42,21)]),
+        (FLEX, [(33,-37,56,16), (25,-31,27,18), (30,-31,-7,12)]),
+        (PALM, [(46,-31,51,17), (37,-12,18,16), (35,-12,-11,12)]),
+        (PALM, [(46,-20,53,17), (35,8,20,16), (35,9,-12,13)]),
+        (FLEX, [(40,-9,49,16), (34,22,22,15), (33,30,-11,12)]),
+        (PALM, [(31,-21,48,21), (20,-6,39,20), (13,13,36,17)]),
+        (FLEX, [(28,12,28,15), (20,26,22,13), (6,29,25,11)])],
+        [[(43,-22,78), (43,-9,62), (39,3,54), (35,14,44), (37,25,36)],
+         [(54,-15,63), (53,0,50), (49,13,35), (47,26,25), (46,30,15)],
+         [(34,-31,73), (29,-25,71), (21,-20,65), (13,-14,55)]])
+    digit(right, [(29,-8,39,15,14), (19,7,40,16,15),
+                  (8,17,39,13.5,13.2), (-5,25,35,13,12.8),
+                  (-14,27,32,11.8,11.2), (-21,27,27,11.4,11),
+                  (-27,25,21,10.6,10.5), (-30,23,16,8,7.7),
+                  (-31,22,13,2.7,2.5)], (0,-1,0), thumb=True)
     for y, s, reach in [(30,1.,0), (9,1.03,3), (-12,.97,1), (-31,.85,-6)]:
-        digit(rf, [(34,y,6,10,10,.25), (34,y,-10,11.5,11.4,.68),
-                   (27,y,-24,10,10,.23), (11,y,-32,10.6,10.5,.64),
-                   (1,y,-33,9.5,9.5,.33), (-12,y,-30,9.3,9.5,.28),
-                   (-24,y,-21,9.5,9.6,.73), (-29,y,-11,8.7,8.8,.35),
-                   (-30,y,-4+reach,8.6,8.7,.37), (-29,y,3+reach,7.4,7.2,.42),
-                   (-27,y,7+reach,2,2,.6)], (0,1,0), s)
+        digit(rf, [(34,y,6,10,10), (34,y,-10,11.5,11.4),
+                   (27,y,-24,10,10), (11,y,-32,10.6,10.5),
+                   (1,y,-33,9.5,9.5), (-12,y,-30,9.3,9.5),
+                   (-24,y,-21,9.5,9.6), (-29,y,-11,8.7,8.8),
+                   (-30,y,-4+reach,8.6,8.7), (-29,y,3+reach,7.4,7.2),
+                   (-27,y,7+reach,2,2)], (0,1,0), s)
+
+
+def wrist_display(panel):
+    # Recessed glass, segmented pressure gauge and a separate telltale.
+    panel.block((0,0,0), (37,30,10), SEAL, RUBBER, 3)
+    panel.block((0,0,4), (34,27,5), GRAPHITE, ALLOY, 2)
+    panel.block((0,0,6.4), (29,22,1.6), '081727', COMPOSITE, .7)
+    panel.block((-7,5,7.3), (10,1.5,.6), '4389ff', LED)
+    for i in range(6):
+        height = 3+i*1.35
+        panel.block((-10+i*4,-7+height*.5,7.3), (2.65,height,.6),
+                    '59e6ff' if i < 5 else '265073', LED if i < 5 else COMPOSITE)
+    panel.block((10,6,7.3), (3,2,.6), 'a4faff', LED)
+
+
+def stencil(panel, scale, center):
+    """Split OM-7 die, stamped in the curved shell's own coordinates."""
+    # Horizontal intervals at the bottom and top of each stroke.
+    strokes = [(-6,6,0,3,0,3), (-6,6,8,11,8,11),
+               (-8,-5,2,5,0,5), (-8,-5,6,9,6,11), (5,8,0,5,2,5), (5,8,6,11,6,9),
+               (-8,8,14,17,14,17), (-8,8,24,27,24,27),
+               (-2,8,19,22,14,17), (-2,8,19,22,24,27), (-1.5,1.5,30,35,30,35),
+               (5,8,38,49,38,49), (-8,4,40,44,45,49)]
+    for y0, y1, a, b, c, d in strokes:
+        panel(center+(a-24.5)*scale, center+(b-24.5)*scale, y0*scale, y1*scale, BLACK,
+              (c-a)*scale, (d-b)*scale)
+    panel(center-24.5*scale, center+9*scale, -13*scale, -11*scale, BLACK)
+    for x in (13, 17, 21):
+        panel(center+x*scale, center+(x+2)*scale, -13*scale, -11*scale, BLACK, scale, scale)
 
 
 def sleeve(m, joint, wrist, direction, length, side):
-    arm = Part(m, joint, wrist, frame(direction, np.cross((0,1,.55), direction)))
-    rng = m.rng
-    angles = np.arange(36)*TAU/36
+    # Local X is the inner face of the cuff, turned toward the helmet.
+    arm = Part(m, joint, wrist, frame(direction, -wrist))
 
-    def ring(z, radius, fold=0., slant=0., t=angles):
-        r = radius + fold*(np.sin(5*t+.026*z) + .46*np.sin(9*t-.041*z))
-        r += .65*np.cos(3*t+.03*z)
-        return np.stack(((1+.09*side)*np.cos(t)*r, (1-.09*side)*np.sin(t)*r,
-                         z+slant*np.sin(t+.5*side)+fold*np.cos(3*t-.4)), -1)
+    def mount(z, radius, angle):
+        normal = np.array([np.cos(angle), np.sin(angle), 0])
+        axes = frame(normal, (0,0,-side))
+        return Part(m, joint, arm.at(normal*radius+[0,0,z]), arm.axes @ axes)
 
-    def cloth(rows, mat=CLOTH):
-        grid = np.array([ring(*row[:4]) for row in rows])
-        colors = np.repeat([pigment(row[4]) for row in rows], len(angles), axis=0)
-        arm.mesh(grid, colors, mat)
+    # Soft gauntlet, pressure seal and titanium quick-lock collar.
+    arm.turning([(-24,14), (-11,24), (2,27), (16,30), (37,32), (54,33)], FLEX, FABRIC)
+    for i in range(4):
+        z, r = i*5, 27+i*1.3
+        arm.turning([(z-2,r-2), (z,r+2), (z+2,r+2), (z+4,r-1)], SEAL, RUBBER)
+    arm.turning([(16,30), (19,35), (22,36), (40,38), (43,34)], GRAPHITE)
+    arm.turning([(19,34), (20,36), (22,36.7), (23,36)], STEEL)
+    arm.turning([(24,35), (25,37), (29,37.5), (30,36)], ORANGE, CERAMIC)
+    arm.turning([(30,36), (32,39), (39,39), (41,36)], SEAL, RUBBER)
+    for i in range(10):
+        lock = mount(35, 38, i*TAU/10)
+        lock.block((0,0,0), (9,15,4), '56616b', ALLOY, 1.5)
+        if i in (0, 1):
+            lock.block((0,0,2), (3,9,.9), '42caff', LED)
 
-    cloth([(-17,17,0,0,FLESH), (-6,24,0,0,FLESH), (11,27,0,0,PALE),
-           (36,29,0,0,FLESH), (70,34,0,0,'865242')], SKIN)
-    # Overlapping strips of stained linen, each cut at its own bias. Loose
-    # ends follow the weft for a while before pulling away from the binding.
-    for i in range(5):
-        z = 3 + i*11
-        r = 29.5 + i*1.45
-        slant = (4, -6, -2, 7, 3)[i]*side
-        cloth([(z-2,r-4,.4,slant,'503c30'), (z,r,.6,slant,'b59a77'),
-               (z+2,r+.6,.7,slant,'c4ae87'), (z+8,r,.7,slant*.76,'9d8769'),
-               (z+15,r-.4,.8,slant*.6,'715842'), (z+24,r-2,.6,0,'4e392d')])
-        for _ in range(9):
-            a = rng.uniform(.1, 3.3)
-            t = a+np.array([0,.05,.13,.22])*side
-            thread = ring(z+1,r+.4,.6,slant,t)
-            thread[:, 2] -= np.array([0,1,2,3])*rng.uniform(.6,2.5)
-            thread[-2:, 1] += rng.uniform(1,4)
-            arm.line(thread, [.5,.42,.29,.12], 'c9b391', CLOTH, 5, 1)
+    # Increasing girth along the forearm. The bellows show through the dark
+    # channels between the overlapping shells and across the elbow flexure.
+    base = [(37,32), (49,36), (111,42), (127,43), (203,49), (228,50), (length,56)]
+    arm.turning(base, SEAL, RUBBER)
+    for z in [44, 50, 112, 118, 124, *range(207, min(length-4, 295), 9)]:
+        r = np.interp(z, *np.array(base).T)
+        arm.turning([(z-4,r-1), (z-2,r+3), (z,r+4), (z+1.5,r+4), (z+4,r)], FLEX, RUBBER)
+    if length > 295:
+        arm.turning([(279,49), (292,58), (305,60), (327,55), (348,62), (length,66)], FLEX, FABRIC)
 
-    # Heavy waxed jacket. Pinched cuff, cord piping and zig-zag repair seam.
-    rows = [(43,35,1,3,'292521'), (46,42,1,4,'493e33'), (49,44,1,4,'74634b'),
-            (52,44,1,4,'393930'), (66,45,1,2,'4b4b3c'), (69,46,1,2,'77715a'),
-            (72,43,1,2,'242620'), (76,50,2,-1,'383d33'), (84,54,3,-4,'515143'),
-            (96,49,3,-8,'414032'), (101,47,2,-6,'242820'), (110,57,4,-5,'555442'),
-            (124,58,3,6,'444636'), (139,54,4,7,'2b3028'), (147,58,3,8,'373c31'),
-            (159,61,5,3,'494a3a'), (184,57,4,-6,'34392f'), (205,63,3,-9,'454637'),
-            (231,62,5,-4,'363a33'), (length,67,4,0,'424537')]
-    cloth(rows)
-    for i in range(23):
-        a = i*.145
-        arm.line(ring(55,44.1,1,3,np.linspace(a,a+.089,3)), [.47,.71,.48], 'bc9d70', CLOTH, 5, 1)
-    for a in (1.3,1.42):
-        seam = np.array([ring(z,r,f,s,a+.0014*z) for z,r,f,s,_ in rows[7:]])
-        arm.line(seam, 1.4, '77705a' if a == 1.3 else '24251f', CLOTH, 7, 1)
-    for i, (z,r,f,s,_) in enumerate(rows[8:17]):
-        patch = [ring(z+k,r+.8,f,s,1.37+.0014*z+.04*k*(-1)**i) for k in (-3,0,3)]
-        arm.line(patch, [.64,.91,.6], 'a08659', CLOTH, 6, 1)
+    for index, (start, end, r0, r1) in enumerate([(51,112,44,50), (125,207,51,59)]):
+        mid = (start+end)*.5
+        radius = (r0+r1)*.5
 
+        def shell(z, angle, offset=0.):
+            r = r0+(z-start)*(r1-r0)/(end-start)+offset
+            return np.stack(np.broadcast_arrays(r*np.cos(angle), r*np.sin(angle), z), -1)
 
-def binding(haft, start, end, radius, pitch):
-    haft.turning([(start-6,radius-3), (start,radius), (end,radius), (end+6,radius-3)],
-                 '46251c', LEATHER)
-    # A single continuous hide thong with rolled, abraded edges.
-    t = np.linspace(0, (end-start)/pitch*TAU, int((end-start)/pitch*22))[:, None]
-    z = start+t*pitch/TAU + np.array([0,.08,.25,.82,.97,1.07])*pitch
-    r = radius+np.array([-.8,1.6,1.9,1.3,.8,-.5])+.32*np.sin(3*t+.2*z)
-    xyz = np.stack((r*np.cos(t), r*np.sin(t), z), -1)
-    colors = [pigment(c) for c in ('321c15','ac7548','784028','63331e','502c1e','321c16')]
-    # Cross section runs along z, so reverse it to wind outwards.
-    haft.mesh(xyz[:, ::-1], np.tile(colors[::-1], (len(t),1)), LEATHER, False)
-    for z, sign in [(start,-1), (end+pitch,1)]:
-        profile = [(z+sign*a,radius+b) for a,b in [(-4,1),(-2,4),(1,5),(6,4),(8,1)]]
-        haft.turning(sorted(profile), STEEL)
-        haft.turning([(z-1,radius+4), (z,radius+5.7), (z+2,radius+5.7), (z+3,radius+4)], GOLD)
+        # Four separate ceramic leaves, with bevels rolled down to the liner.
+        # UV.x detail carries edge exposure for the chipped enamel shader.
+        for a, b in [(-1.07,1.07), (1.14,2.36), (2.43,TAU-2.43), (TAU-2.36,TAU-1.14)]:
+            u = np.linspace(a+.05, b-.05, 30)
+            t = np.r_[a, a+.024, u, b-.024, b]
+            edge = np.minimum(t-a, b-t)*radius
+            corners = np.maximum(0, 7-edge)
+            rows, exposure, colors = [], [], []
+            for z in (start,start+1,start+3,start+7,mid,end-7,end-3,end-1,end):
+                dist = min(z-start,end-z)
+                cut = np.minimum(edge, dist)
+                height = np.interp(cut, [0,1,2.3], [-9,-1.6,0])
+                bias = np.sign(mid-z)*corners*max(0,1-dist/9)
+                rows.append(shell(z+bias, t, height))
+                exposure.extend(np.clip(1-abs(cut-1.6)/4, 0, 1))
+                colors.append(pigment(WHITE)*np.interp(cut, [0,1,2.3], [.08,.63,1])[:,None])
+            arm.mesh(np.array(rows), np.vstack(colors), CERAMIC, False, np.array(exposure))
 
+        def print_strip(x0, x1, y0, y1, color, dx0=0., dx1=0.):
+            # Subdivide around the circumference so the film never clips the arc.
+            rows = []
+            for t in np.linspace(0, 1, 1+int(np.ceil((y1-y0)/4))):
+                z = mid-side*np.array([x0+dx0*t, x1+dx1*t])
+                rows.append(shell(z, side*(y0+(y1-y0)*t)/radius, .24))
+            arm.mesh(np.array(rows), color, INK, False)
 
-def signet(m):
-    # An onyx cameo in the saddle. Its split lozenge and two descending
-    # strokes repeat in the clapper and the grave goods along the spine.
-    seal = Part(m, 'relic', (134,-101,-429), frame((-.44,.63,.76), (1,0,.43)))
-    seal.turning([(-23,29),(-16,35),(-10,36),(-5,35),(0,33),(4,30)], STEEL, IRON, 12, .075, 48)
-    seal.turning([(-5,35),(-3,36),(0,35),(2,32),(3,31)], BRASS)
-    seal.turning([(1,30),(4,31),(6,30),(7,28)], GOLD)
-    seal.turning([(4,28),(7,27),(9,23),(10,21)], ROCK, STONE, 16, .04, 64)
-    seal.turning([(9,20),(10,21),(11,21),(11.5,20),(12,17)], '211d23', STONE)
-    for i in range(12):
-        a = i*TAU/12
-        x,y = np.cos(a),np.sin(a)
-        seal.oval((32*x,32*y,3), (2.2,2.2,2.1), '5f422a' if i%3 else GOLD)
-        if i%3:
-            mark = [(24*x-2*y,24*y+2*x,9), (27*x,27*y,8), (24*x+2*y,24*y-2*x,9)]
-            seal.line(mark, [.45,1,.45], GOLD, steps=1)
-    for s in (-1,1):
-        for glyph in [[(0,16),(8,5),(0,-7)], [(5,-14),(5,-5),(13,5),(13,9)]]:
-            path = [(x*s,y,12.1) for x,y in glyph]
-            seal.line(path, 1.6, BRASS, steps=1)
-            seal.line(np.array(path)+[0,0,1], .78, 'ff792b', COAL, steps=1)
-    seal.line([(0,7,13),(0,1,13),(0,-16,13)], [1.4,2,.65], GOLD, steps=1)
-
-
-def backbone(m, front, back):
-    # The bell's long neck curves up and away from the hands like a hound's
-    # spine. Raised vertebrae break the silhouette above the dark stone flutes.
-    binding(front,-82,64,19.5,12)
-    binding(back,-55,49,20.5,12)
-    back.turning([(-83,14),(-79,21),(-72,25),(-67,24),(-62,21),(-54,20)], ROCK, STONE, 9, .12, 36)
-    back.turning([(-83,12),(-81,18),(-78,22),(-76,21)], BRASS)
-    body = Part(m,'relic',(0,0,0))
-    body.line([(42,-206,-695),(40,-206,-745),(45,-203,-790),(45,-201,-847)],
-              [20,26,34,31], STEEL, sides=18)
-    path = [(86,-215,-544),(98,-207,-522),(115,-176,-505),(130,-147,-485),
-            (149,-134,-457),(167,-130,-428),(181,-127,-402)]
-    body.line(path,[20,27,32,35,38,29,19], '323337', sides=20, steps=4)
-    sp = curve(path,4)
-    axis = unit(np.gradient(sp,axis=0))
-    wide = unit(np.cross((0,1,0),axis))
-    up = np.cross(axis,wide)
-    radii = curve(np.array([[20,27,32,35,38,29,19]]).T,4)
-    for s in (-1,1):
-        for a in (.45, .88, 1.27):
-            ridge = sp + radii*(s*wide*np.sin(a)+up*np.cos(a))
-            body.line(ridge[::2], 4.5, ROCK, STONE, 9, 2)
-            body.line((ridge+(ridge-sp)*.135)[::2], 1.1, BRASS, steps=2)
-        for j in (4,8,12,16,20):
-            b = sp[j]
-            x,y,z = wide[j]*s,up[j],axis[j]
-            r = radii[j,0]
-            rib = [b+x*r*.9-y*10, b+x*(r+5)+y*7, b+x*r*.8+y*(r*.8)+z*4,
-                   b+x*12+y*(r+9)-z*4, b+x*8+y*(r+14)-z*20]
-            body.line(rib, [6,8,8,6,.4], STEEL, sides=9)
-            body.line(np.array(rib)+[x*3,x*7,x*5+y*5,y*5,y], [1,2,2,1.4,.25], GOLD)
-            body.oval(rib[1]+x*7, (3.2,3.2,3.2), OXIDE)
-    signet(m)
-
-
-def belfry(m):
-    bell = Part(m, 'relic', (45,-123,-840))
-    # Flared skirt and lip. The interior remains open to the scenery between
-    # ribs. The clapper hangs in the opening, not painted on a solid backing.
-    rim = Part(m, 'relic', bell.at((0,-80,0)), frame((0,1,0),(1,0,0)))
-    rim.turning([(-27,55),(-23,83),(-17,95),(-10,98),(-6,96),(-2,87),
-                 (3,76),(13,69),(21,67),(24,64)], ROCK, STONE, 16,.047,64)
-    rim.turning([(-18,94),(-16,101),(-12,103),(-9,102),(-6,94)], BRASS, sides=48)
-    rim.turning([(5,77),(8,78),(12,76),(13,72),(19,72),(21,69)], STEEL, sides=48)
-    rim.turning([(16,72),(17,74),(20,74),(21,72)], GOLD, sides=48)
-    for i in range(24):
-        a = TAU*i/24
-        d = np.array([np.cos(a),np.sin(a),0])
-        rim.line([d*94-[0,0,6],d*84,d*78+[0,0,6]], [3,2,1], BRASS)
-    # A black iron yoke and three nested pairs of bleached ribs. Farther ribs
-    # close behind the ember, near ones split and hook away from its face.
-    for s in (-1,1):
-        def arc(path):
-            return np.array(path)*[s,1,1]
-
-        arch = arc([(84,-82,0),(69,-54,0),(63,-24,-5),(62,9,-9),
-                    (52,34,-10),(32,53,-6),(0,61,0)])
-        bell.line(arch, [12,14,12,12,11,10,8], STEEL, sides=12,steps=4)
-        bell.line(arch+[0,0,9],[3,3.5,2.6,2.5,2,2,2], BRASS,steps=3)
-        bell.line(arch+[s*7,4,-2],[4,4,3.5,3,3,2,1], OXIDE,steps=3)
-        for k in (-1,1):
-            rib = arc([(51,-68,46*k),(47,-48,49*k),(44,-24,45*k),
-                       (50,3,40*k),(46,26,33*k),(33,45,23*k),(13,57,9*k)])
-            bell.line(rib, [10,7,5.6,8,9.5,8,5], IVORY, BONE, 11, 4)
-            bell.line(rib+[s*4,1,k*4], [2.5,1.4,1,1.5,3.1,2.5,1], ROOT, BONE)
-            for i in (1,4):
-                radius = 8 if i == 1 else 11
-                along = unit(rib[i+1]-rib[i-1])
-                collar = Part(m,'relic',bell.at(rib[i]),frame(along,(1,0,0)))
-                collar.turning([(-5,radius-2),(-4,radius+1),(0,radius+2),
-                                (4,radius+1),(5,radius-2)], BRASS, sides=12)
-                collar.turning([(-1.5,radius+2),(0,radius+3),(1.5,radius+2)], GOLD, sides=12)
-        # Paired antler-like hooks sweep up from the skirt, framing the bell.
-        tine = arc([(83,-85,8),(92,-60,11),(88,-38,14),(78,-11,14),
-                    (78,10,10),(87,32,3),(88,43,-5)])
-        bell.line(tine, [11,10,8,8,6.5,3.2,.25], IVORY, BONE, 11, 3)
-        bell.line(tine+[s*3,0,5],[5,4,2,2,1,.3,.1], ROOT, BONE)
-        bell.line(arc([(82,-27,12),(92,-9,15),(101,3,11),(102,15,5)]),
-                  [6.5,5,3,.3],IVORY,BONE)
-        bell.line(arc([(68,6,1),(76,-4,8),(80,-12,13)]), [6,5,4], BRASS)
-        # Split leaf at the crown, turned forward over the glowing stone.
-        bell.line(arc([(0,60,5),(18,58,22),(31,47,38),(35,31,48),(31,19,54)]),
-                  [7,6,5,3,.45], GOLD)
-        bell.line(arc([(34,-62,60),(23,-57,65),(18,-48,63),(22,-38,58)]),
-                  [6,5,3,.4], GOLD)
-    bell.oval((0,58,0),(19,12,18),BRASS)
-    bell.line([(0,59,0),(0,47,0),(0,39,0),(0,31,0)], [10,6,10,7],STEEL)
-    bell.oval((0,49,12), (6,9,5), GOLD)
-
-    # A heart of coal with uneven facets and torn, tapering tongues of heat.
-    rng = m.rng
-    levels = [(-42,3),(-36,13),(-24,24),(-10,30),(6,29),(19,21),(28,12),(36,5)]
-    grid, paint = [], []
-    for i,(y,r) in enumerate(levels):
-        t = np.arange(15)*TAU/15+.12*i
-        radius = r*rng.uniform(.88,1.09,len(t))
-        grid.append(np.stack((radius*np.cos(t), y+rng.uniform(-3,3,len(t)), -radius*np.sin(t)), -1))
-        paint.extend(pigment('ff7422')*rng.uniform(.73,1.,(len(t),1)))
-    bell.mesh(np.array(grid), np.array(paint), COAL)
-    for i in range(9):
-        a = i*TAU/9
-        radial = np.array([np.cos(a),0,np.sin(a)])
-        bell.line([radial*13-[0,37,0],radial*24-[0,24,0],radial*28-[0,9,0],
-                   radial*26+[0,rng.uniform(6,23),0]], [3,4.6,3,.2], 'f34714', COAL)
+        if side == 1 and index == 0:
+            wrist_display(mount(mid+7.5, radius+.75, 0))
+        else:
+            stencil(print_strip, 1.03 if index else .70, -7)
+        # Paired caution bands with a break at each longitudinal panel joint.
+        x = (end-start)*.5-10
+        print_strip(x-5, x+4, -radius*.90, radius*.90, ORANGE, 2, 2)
+        print_strip(x-9, x-7, -radius*.90, radius*.90, ORANGE, 2, 2)
+        for sign in (-1, 1):
+            for z in (start+11, end-11):
+                a = sign*.79
+                seat = mount(z, np.linalg.norm(shell(z,a)[:2]), a)
+                seat.turning([(-1,4.4), (.45,4.4), (.7,3.7)], SEAL, RUBBER, 12)
+                seat.turning([(.5,3.2), (1.2,3.2), (1.5,2.8)], STEEL, ALLOY, 8)
+                seat.turning([(1.4,1.5), (1.6,1.5)], BLACK, RUBBER, 6)
+            for j in range(3):
+                y = sign*radius*(.58+j*.105)
+                print_strip(-12, 7, y-1.25, y+1.25, BLACK, -2, -2)
 
 
 def sculpt(m):
-    # X across the supporting hand, Z along the binding. On the rear hand Y
-    # follows the crook. The two grips deliberately have different attitudes.
+    # Grip centers and frames are also the attachment contract for the carried
+    # child. Its unweighted joint stays in the skeleton; it owns no geometry.
     l = Part(m, 'left', (65,-215,-615), frame((.31,0,1),(1,0,0)))
     r = Part(m, 'right', (190,-190,-385), frame((.38,.41,.92),(.92,0,-.38)))
     lw, rw = l.at((-84,-25,17)), r.at((43,-35,67))
@@ -444,7 +337,3 @@ def sculpt(m):
     hands(l, r, Part(m,'fingers_l',l.origin,l.axes), Part(m,'fingers_r',r.origin,r.axes))
     sleeve(m, 'fore_l', lw, (-.8,-.34,.71), 487, 1)
     sleeve(m, 'fore_r', rw, (.76,-.24,.62), 263, -1)
-    front = Part(m,'relic',l.origin,l.axes)
-    back = Part(m,'relic',r.origin,r.axes[:,[0,2,1]]*[-1,1,1])
-    backbone(m, front, back)
-    belfry(m)

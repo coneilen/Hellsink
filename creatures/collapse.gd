@@ -14,6 +14,8 @@ var _skin
 var _bones: Skeleton3D
 var _live: Array[Quaternion] = []
 var _kind: int
+var _species: int
+var _size := 1.0
 var _facing: Basis
 var _travel: Vector3
 var _vertical: float
@@ -31,7 +33,9 @@ var _ray := PhysicsRayQueryParameters3D.new()
 
 func begin(skin: Node3D, kind: int, velocity: Vector3, impulse: Vector3) -> void:
 	_skin = skin
-	_kind = kind
+	_species = kind
+	_kind = kind % 3
+	_size = skin.global_basis.get_scale().x
 	_ray.collision_mask = 1
 	_bones = skin.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
 	for i in _bones.get_bone_count():
@@ -40,7 +44,7 @@ func begin(skin: Node3D, kind: int, velocity: Vector3, impulse: Vector3) -> void
 	# Rotate around the animated hip/brisket, including the Cantor's live hover.
 	# Keeping its slide in the rig leaves this point fixed as the bones relax.
 	var root: int = _bones.get_parentless_bones()[0]
-	_facing = skin.global_basis
+	_facing = skin.global_basis.orthonormalized()
 	global_transform = Transform3D(_facing, _bones.global_transform * _bones.get_bone_pose_position(root))
 	skin.reparent(self, true)
 	_skin.expire(0.0)
@@ -51,11 +55,11 @@ func begin(skin: Node3D, kind: int, velocity: Vector3, impulse: Vector3) -> void
 	_side = signf(local.x) if absf(local.x) > 0.35 else (-1.0 if randf() < 0.5 else 1.0)
 	_fall = -1.0 if local.z < -0.25 else 1.0
 	_turn = atan2(local.x * _fall, absf(local.z) + 0.25) * 0.72
-	if kind == SKITTER:
+	if _kind == SKITTER:
 		_turn *= 0.32
 	_turn += _side * randf_range(0.06, 0.28)
 	_spread = randf_range(0.78, 1.18)
-	_duration = DROP_TIME[kind] * randf_range(0.94, 1.07)
+	_duration = DROP_TIME[_kind] * sqrt(_size) * randf_range(0.94, 1.07)
 	if _travel.length_squared() < 0.25:
 		_travel += _facing * Vector3(0.35 * _side, 0.0, 0.65 * _fall)
 
@@ -106,10 +110,10 @@ func _move(dt: float, heading: Basis, tip: float) -> void:
 	# Sweep the growing footprint as well as the moving centre. A shoulder
 	# meeting a wall pushes the hips out and leaves tangential momentum intact.
 	var long_axis := heading.z * (-1.0 if _kind == SKITTER else _fall)
-	var width := lerpf(0.39, 0.69 if _kind == SKITTER else 1.01, tip)
+	var width := lerpf(0.39, 0.69 if _kind == SKITTER else 1.01, tip) * _size
 	var reach := smoothstep(0.0, 0.55, _phase) if _kind == SKITTER else tip
-	var front := lerpf(0.35, 0.93 if _kind == SKITTER else 1.31, reach)
-	var rear := lerpf(0.35, 0.75 if _kind == SKITTER else 1.07, reach)
+	var front := lerpf(0.35, 0.93 if _kind == SKITTER else 1.31, reach) * _size
+	var rear := lerpf(0.35, 0.75 if _kind == SKITTER else 1.07, reach) * _size
 	_block(long_axis * front)
 	_block(-long_axis * rear)
 	for s: float in [-1.0, 1.0]:
@@ -129,7 +133,7 @@ func _move(dt: float, heading: Basis, tip: float) -> void:
 	if not hit.is_empty() and hit.normal.y > 0.55:
 		var floor_at: Vector3 = hit.position
 		var up: Vector3 = hit.normal
-		var height := floor_at.y + SUPPORT[_kind] / up.y
+		var height := floor_at.y + SUPPORT[_kind] * _size / up.y
 		var near := 1.0 - smoothstep(0.0, 0.55, global_position.y - height)
 		# At either end of a ramp, fit the long axis to the two patches under
 		# the hips and rib cage. Don't mistake the deck below a ledge for a slope.
@@ -148,7 +152,7 @@ func _move(dt: float, heading: Basis, tip: float) -> void:
 			grounded = true
 			if _impact < 0.0:
 				_impact = _age
-				landed.emit(floor_at, _kind)
+				landed.emit(floor_at, _species)
 			_vertical = minf(-_vertical * 0.15, 1.05) if _vertical < -2.5 else 0.0
 	if grounded:
 		_travel = _travel.move_toward(Vector3.ZERO, 10.0 * dt)
@@ -192,7 +196,7 @@ func _bend(joint: StringName, buckle: Vector3, slack: Vector3, lag: float, kick:
 	if radius > 0.0:
 		var sag := smoothstep(0.0, 0.18, _age - _impact) if _impact >= 0.0 else 0.0
 		var pad := lerpf(minf(radius, 0.04), radius, smoothstep(0.0, 0.55, _phase))
-		_drape(i, tip, pad, weight * sag * smoothstep(0.76, 1.58, t))
+		_drape(i, tip, pad * _size, weight * sag * smoothstep(0.76, 1.58, t))
 
 
 # Project a knuckle, hoof or horn onto its own patch of floor. Rotate in the

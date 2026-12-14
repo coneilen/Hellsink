@@ -8,7 +8,26 @@ An original first-person horror game for Apple Silicon, built with Godot 4.8, GD
 | --- | --- |
 | ![Arrival airlock](docs/airlock.jpg) | ![The breach](docs/eclipse.jpg) |
 
-### Dead Shift 0.4 · The Descent
+### Dead Shift 0.5 · Orbital Assault
+
+You are an orbital infantry survivor in a sealed pressure suit. Each of the ten modules has its own silhouette, animation, HUD color and recharge clocks. All slots are available from the start. Number keys select directly; the mouse wheel cycles through the kit. **R** returns to the previous device during play.
+
+| Slot | Module | Primary | Alternate |
+| --- | --- | --- | --- |
+| 1 | Vector | Rapid ion pulses | Piercing phase rail |
+| 2 | Prism | Close-range scatter | Repulsion wave |
+| 3 | Arc Loom | Chain lightning | Arc seed; a chain hit overloads it |
+| 4 | Null Star | Sticky gravity well | Collapse all active wells |
+| 5 | Rime | Stasis ray | Shatter frozen targets nearby |
+| 6 | Medlink | Restore health and armor, scan for hostiles | Temporary barrier |
+| 7 | Shardstorm | Ricocheting crystals | Radial shard bloom |
+| 8 | Tripline | Create an energy filament | Discharge all filaments |
+| 9 | Comet | Explosive plasma orb | Triple flare |
+| 0 | Aphelion | Steer a miniature star; either click releases the nova | Launch autonomously |
+
+![Orbit suit, gear selection and devices](docs/loadout.jpg)
+
+### The descent
 
 | Maintenance | Preservation |
 | --- | --- |
@@ -16,11 +35,11 @@ An original first-person horror game for Apple Silicon, built with Godot 4.8, GD
 | **The cave-in** | **The causeway** |
 | ![Collapsed passage](docs/cave_in.jpg) | ![Suspended causeway](docs/abyss.jpg) |
 
-The 196 m route moves through seven spaces. After the laboratory, follow the open sides of the two rubble piles. Cross the bridge and sound the Mourning Bell at the stone seal that bears the same mark. Hold **Tab** to see the way ahead. The machinery gives way to a choir as you descend; the bell's ember and your breathing respond to depth and danger.
+The 196 m route moves through seven spaces. After the laboratory, follow the open sides of the two rubble piles. Cross the bridge and synchronize the suit with the stone seal. Hold **Tab** to see the way ahead. The machinery gives way to a choir as you descend.
 
-The survivor wears a work jacket and carries the bell in both hands. Look down to see foot placement. The load shifts with each stride and settles after a jump or dash. The creatures' brows, lids, cheeks and jaws deform as they move. Their bodies buckle, fall against the surrounding floor and walls, then remain in the level until you restart or reload a checkpoint.
+Look down to see how the armored boots meet the floor. The load shifts with each stride and settles after a jump or dash. The creatures' brows, lids, cheeks and jaws deform as they move. Their bodies buckle, fall against the surrounding floor and walls, then remain in the level until you restart or reload a checkpoint.
 
-| After the encounter | Sounding the bell |
+| After the encounter | Synchronizing the seal |
 | --- | --- |
 | ![The reactor floor after the encounter](docs/remains.jpg) | ![The seal at the end of the crossing](docs/seal.jpg) |
 
@@ -29,6 +48,14 @@ The survivor wears a work jacket and carries the bell in both hands. Look down t
 ![Hollow, Skitter and Cantor in the processing hall](docs/bestiary.jpg)
 
 The Hollow is a horned, hunched brute. The Skitter hunts low to the ground on six legs. The Cantor hangs above the floor with entrails trailing beneath its ribs. All three have separate skeletons, attack poses and hit reactions.
+
+![Lancer, Brood and Wraith](docs/vanguard.jpg)
+
+The Lancer's living spire spits violet shards. The Brood leaves pools of venom, and the Wraith alternates spectral bolts with a winged charge. The original creatures also have new rushes, pounces, volleys and ground attacks.
+
+**The Regent** waits in the breach. This four-armed giant has three phases with a dedicated score and 13 returning guards across three waves. Clear the surviving guard to extract. The boss checkpoint restores your equipped slot and suit reserves.
+
+![The Regent and its guard](docs/regent.jpg)
 
 The processing line is running on emergency power. A weak inspection light, failing work lamps and the reactor are the main sources of light. Look for movement beyond the pools of light and listen for the direction of footsteps, scraping metal and breathing.
 
@@ -43,13 +70,15 @@ Launch `builds/HELLSINK.app` from a local build, or import `project.godot` in Go
 | Start / confirm | Enter | A |
 | Move / look | WASD / mouse | Left / right stick |
 | Jump / dash | Space / Shift | A / LB |
-| Pulse / radial burst | Left / right mouse | RT / LT |
+| Primary / alternate | Left / right mouse | RT / LT |
+| Select / cycle | 1–9, 0 / wheel | D-pad left / right |
+| Previous slot | R | Y |
 | Time fracture | Q | RB |
 | Interact | E | X |
 | Tactical map (hold) | Tab | Back |
 | Pause | Esc | Start |
 
-In the pause menu: **F** cycles Performance, High and Ultra, **− / +** adjusts mouse sensitivity, **R** restarts the mission, and **Q** exits. Maintenance and the breach each save a checkpoint. Use **C** on the title screen to continue from the latest one. Starting a new shift clears it. Earlier versions' saves resume at maintenance. Settings and checkpoint data live in Godot's `user://hellsink.cfg`.
+In the pause menu: **F** cycles Performance, High and Ultra, **− / +** adjusts mouse sensitivity, **R** restarts the mission, and **Q** exits. Checkpoints are saved at maintenance, the breach, and the Regent. Use **C** on the title screen to continue from the latest one. Starting a new shift clears it. Settings and checkpoint data live in Godot's `user://hellsink.cfg`.
 
 ## Build and verify
 
@@ -60,11 +89,15 @@ GODOT="$HOME/Applications/Godot.app/Contents/MacOS/Godot"
 mkdir -p builds
 "$GODOT" --headless --import
 "$GODOT" --headless --script tests/mission.gd
+"$GODOT" --headless --script tests/finale.gd --fixed-fps 90 --quit-after 7800
 "$GODOT" --script tests/frames.gd
+"$GODOT" --script tests/arsenal.gd --fixed-fps 60 --quit-after 1900
 "$GODOT" --headless --export-release 'Apple Silicon' builds/HELLSINK.app
 ```
 
 `tests/mission.gd` exercises the live scene tree, gates, corpse settling and both checkpoint restores. It moves directly between arena test locations, walks the actual capsule through the extended route and clears waves programmatically. `tests/frames.gd` requires a graphical session and saves Metal-rendered PNGs under `builds/`. Build output is ignored by Git.
+
+`tests/finale.gd` runs a synthetic, perfect-tracking pilot from the boss checkpoint. It uses suit actions and ordinary incoming damage. This checks that the fight can be completed, not how long a human player will take. `tests/arsenal.gd` switches through all ten slots and exercises the controls, effects, cameras and HUD. It then forces all three reinforcement thresholds for a 14-actor stress sample with the pilot protected. The reported intervals are wall-clock milliseconds between post-draw signals, not isolated GPU timings.
 
 Run `"$GODOT" --script tests/airlock.gd --quit-after 750` in a graphical session to check the first door. It holds W, sends E, measures wall-clock time between rendered frames and checks that the player crosses into the active encounter. Keep the window focused; omit `--fixed-fps` and `--headless`. To test an exported pack, use `"$GODOT" --main-pack "$PWD/builds/HELLSINK.app/Contents/Resources/HELLSINK.pck" --script "$PWD/tests/airlock.gd" --quit-after 750`.
 

@@ -1,7 +1,7 @@
 extends Node3D
 
 # World-space effects. Each batch draws only the live prefix of a fixed pool.
-const HEIGHT: Array[float] = [1.95, 1.1, 2.3]
+const HEIGHT: Array[float] = [1.95, 1.1, 2.3, 2.35, 1.55, 2.5, 6.25]
 const GRAVITY := 21.0
 
 class Piece:
@@ -102,14 +102,14 @@ func mist(at: Vector3, direction: Vector3) -> void:
 func pool(at: Vector3, kind: int) -> void:
 	var hit := _floor_at(at + Vector3.UP * 0.15)
 	if hit.is_empty(): return
-	_stain(_surface(hit), 0.42 if kind == 1 else 0.62, 0.0)
+	_stain(_surface(hit), 1.6 if kind == 6 else (0.42 if kind % 3 == 1 else 0.62), 0.0)
 	set_physics_process(true)
 
 
 func rupture(feet: Vector3, kind: int) -> void:
 	var height := HEIGHT[kind]
-	var chest := feet + Vector3.UP * height * (0.69 if kind == 2 else 0.56)
-	var mass := 0.78 if kind == 1 else (1.16 if kind == 2 else 1.0)
+	var chest := feet + Vector3.UP * height * (0.69 if kind % 3 == 2 else 0.56)
+	var mass := 2.5 if kind == 6 else (0.78 if kind % 3 == 1 else 1.0)
 	# Keep the silhouette readable while the body buckles and falls.
 	for i in 3:
 		var source := chest + Vector3.UP * _rng.randf_range(-0.29, 0.21) * height

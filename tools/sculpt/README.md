@@ -6,7 +6,7 @@ From the repository root, regenerate all models with Python 3 and NumPy:
 ~/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13 tools/sculpt/build.py
 ```
 
-Append `hollow`, `skitter`, `cantor` or `survivor` to rebuild an individual model. Reimport in Godot after baking. The checked-in GLB files include joint weights and surface attributes; the game never runs Python. `glb.py` packs the material ID, tip falloff and rest positions into the two UV sets for `creatures/flesh.gdshader` and `player/relic.gdshader`. The survivor uses a camera-space rig with its own material palette.
+Append `hollow`, `skitter`, `cantor`, `lancer`, `brood`, `wraith`, `regent` or `survivor` to rebuild an individual model. Reimport in Godot after baking. The checked-in GLB files include joint weights and surface attributes; the game never runs Python. `glb.py` packs the material ID, tip falloff and rest positions into the two UV sets for `creatures/flesh.gdshader` and `player/relic.gdshader`. The survivor is the gloved, armored camera-space rig; `player/gear.gd` attaches the ten separate modules.
 
 Author a Python `def sculpt(m):` function per species. All coordinates in absolute Godot metres at rest, feet y=0, facing **negative Z**, positive Y up. Mirror X for left/right. Pigments are six hex digits in sRGB without `#`. The generator bakes smooth volumetric meshes, vertex paint, hair and rigging to GLB. Mesh functions:
 

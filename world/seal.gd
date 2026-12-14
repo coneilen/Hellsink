@@ -1,7 +1,7 @@
 extends Node3D
 
-## The same split lozenge is cast into the survivor's bell. The last two
-## thresholds are slabs of black stone rather than facility bulkheads.
+## The last two thresholds are slabs of black stone. Their split lozenge
+## lights up when the pressure suit synchronizes with the seal.
 var _surface := ShaderMaterial.new()
 var _heart := OmniLight3D.new()
 var _dial := MeshInstance3D.new()

@@ -1,7 +1,7 @@
 extends Node3D
 
-# Independent bones in pilot space. The trousers are one continuous skin per
-# leg, with the cloth over the kneecap shared by the femur and tibia.
+# Independent bones in pilot space. The pressure liner is continuous from hip
+# to ankle, with the knee cup sharing the femur/tibia transition.
 const HIP := 0
 const THIGH := 1
 const SHIN := 2
@@ -12,11 +12,14 @@ const TIBIA := 0.430
 const ANKLE := 0.085
 const STEP := 2.25
 const SIDES := 32
-const CANVAS := Color("59543d")
-const JACKET := Color("423e2d")
-const HIDE := Color("442e23")
-const WELT := Color("76513a")
-const IRON := Color("948065")
+const LINER := Color("36414f")
+const JACKET := Color("2c3543")
+const WEBBING := Color("212934")
+const RUBBER := Color("161b22")
+const GRAPHITE := Color("414d5d")
+const STEEL := Color("788691")
+const CERAMIC := Color("d9d8ce")
+const ORANGE := Color("fa641b")
 
 var _rig := Skeleton3D.new()
 var _surface := SurfaceTool.new()
@@ -197,7 +200,7 @@ func _pose_bone(index: int, at: Vector3, axes: Basis) -> void:
 # Horizontal tailoring patterns, bottom to top. Each row is height, half
 # width, half depth and fore/aft centre, in millimetres from the bone.
 func _trousers(bone: int) -> void:
-	_loft(bone, CANVAS, [
+	_loft(bone, LINER, [
 		Vector4(-795, 54, 58, 0), Vector4(-771, 66, 67, 1), Vector4(-750, 75, 74, 4),
 		Vector4(-740, 71, 69, 6), Vector4(-716, 81, 82, 8), Vector4(-700, 76, 77, 9),
 		Vector4(-644, 82, 89, 12), Vector4(-592, 85, 93, 14), Vector4(-550, 81, 84, 7),
@@ -209,50 +212,89 @@ func _trousers(bone: int) -> void:
 		Vector4(-106, 111, 126, 8), Vector4(-63, 109, 127, 11), Vector4(-12, 104, 122, 9),
 		Vector4(36, 86, 102, 8), Vector4(66, 49, 66, 8), Vector4(75, 12, 18, 8)
 	], true)
+	# Two bands of load-bearing webbing and an outer thigh quick release.
+	var side := -1.0 if bone == THIGH else 1.0
+	for y: float in [-280.0, -164.0]:
+		var r := 101.0 if y < -200.0 else 112.0
+		_loft(bone, WEBBING, [Vector4(y - 19, r - 6, r + 3, 1), Vector4(y - 16, r, r + 10, 1),
+			Vector4(y + 16, r, r + 10, 1), Vector4(y + 19, r - 5, r + 4, 1)])
+	_panel(bone, WEBBING, [Vector4(-302, 16, -94, 4), Vector4(-284, 21, -108, 7),
+		Vector4(-156, 21, -117, 7), Vector4(-119, 16, -104, 6)], Vector2(44, 52) * side)
+	_panel(bone, GRAPHITE, [Vector4(-194, 22, -113, 8), Vector4(-189, 27, -123, 14),
+		Vector4(-143, 27, -124, 14), Vector4(-138, 22, -112, 8)], Vector2(49, 49) * side)
+	_panel(bone, ORANGE, [Vector4(-173, 15, -125, 3), Vector4(-162, 15, -125, 3)],
+		Vector2(49, 49) * side)
+
+	# Knee gasket, floating cup and replaceable strike face. Heights in thigh space.
+	_panel(bone, RUBBER, [Vector4(-544, 37, -72, 12), Vector4(-524, 64, -99, 39),
+		Vector4(-458, 83, -117, 78), Vector4(-393, 78, -111, 69), Vector4(-348, 44, -88, 23)],
+		Vector2.ZERO, true)
+	_panel(bone, CERAMIC, [Vector4(-525, 37, -96, 15), Vector4(-514, 55, -109, 39),
+		Vector4(-464, 74, -133, 66), Vector4(-437, 75, -134, 68), Vector4(-388, 61, -120, 48),
+		Vector4(-371, 48, -112, 32), Vector4(-364, 42, -96, 22)], Vector2.ZERO, true)
+	_panel(bone, GRAPHITE, [Vector4(-494, 31, -117, 7), Vector4(-486, 41, -130, 16),
+		Vector4(-455, 49, -141, 20), Vector4(-424, 46, -139, 18), Vector4(-414, 32, -125, 9)],
+		Vector2.ZERO, true)
+	_panel(bone, ORANGE, [Vector4(-401, 30, -127, 7), Vector4(-390, 29, -123, 7)],
+		Vector2.ZERO, true)
+	# Below the hinge all pieces use shin-local coordinates.
+	var shin := bone + 1
+	_panel(shin, GRAPHITE, [Vector4(-317, 33, -62, 8), Vector4(-296, 49, -82, 28),
+		Vector4(-158, 62, -95, 40), Vector4(-114, 61, -94, 39), Vector4(-95, 42, -73, 14)])
+	_panel(shin, CERAMIC, [Vector4(-271, 24, -83, 9), Vector4(-249, 32, -93, 16),
+		Vector4(-152, 44, -103, 22), Vector4(-133, 35, -95, 17)])
 
 
 func _boot(bone: int) -> void:
-	_loft(bone, Color("231f1b"), [
+	_loft(bone, RUBBER, [
 		Vector4(-85, 1, 1, -72), Vector4(-85, 65, 141, -72), Vector4(-80, 72, 151, -74),
 		Vector4(-61, 74, 154, -75), Vector4(-54, 74, 154, -75)
 	], false, 0.68)
-	_loft(bone, WELT, [Vector4(-57, 75, 155, -75), Vector4(-51, 76, 156, -75),
+	_loft(bone, GRAPHITE, [Vector4(-57, 75, 155, -75), Vector4(-51, 76, 156, -75),
 		Vector4(-47, 73, 153, -75)], false, 0.68)
-	_loft(bone, HIDE, [
+	_loft(bone, WEBBING, [
 		Vector4(-51, 72, 152, -75), Vector4(-34, 73, 150, -75), Vector4(-17, 72, 145, -73),
 		Vector4(-5, 69, 136, -66), Vector4(3, 65, 122, -53), Vector4(14, 61, 108, -40),
 		Vector4(28, 59, 93, -25), Vector4(47, 58, 81, -13), Vector4(70, 61, 72, -5),
 		Vector4(94, 64, 69, 0), Vector4(108, 66, 71, 0), Vector4(116, 65, 70, 0)
 	], false, 0.76)
-	_loft(bone, Color("30251e"), [Vector4(96, 66, 71, 0), Vector4(101, 69, 74, 0),
-		Vector4(117, 69, 74, 0), Vector4(121, 66, 71, 0), Vector4(119, 51, 55, 0)])
-	# Crossed laces follow the instep rather than floating on a flat tongue.
-	var rows := [Vector2(14, -148), Vector2(28, -118), Vector2(47, -94),
-		Vector2(64, -81), Vector2(81, -73), Vector2(96, -69)]
-	for side: float in [-1.0, 1.0]:
-		for j in rows.size() - 1:
-			var a: Vector2 = rows[j]
-			var b: Vector2 = rows[j + 1]
-			var end := Vector3(side * 29, a.x, a.y + 6)
-			var mid := Vector3(0, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5 - 2)
-			_cord(bone, end, mid, 2.7, Color("938164"))
-			_cord(bone, mid, Vector3(-side * 29, b.x, b.y + 6), 2.7, Color("938164"))
-			_cord(bone, end, end + Vector3.FORWARD * 4, 5, IRON)
+	# Reinforced toe box, sliding instep guards and a double ankle seal.
+	_loft(bone, GRAPHITE, [Vector4(-48, 67, 53, -174), Vector4(-41, 70, 56, -175),
+		Vector4(-13, 67, 55, -169), Vector4(0, 61, 48, -159), Vector4(8, 49, 34, -153),
+		Vector4(12, 28, 19, -145), Vector4(12, 1, 1, -143)], false, 0.56)
+	_panel(bone, CERAMIC, [Vector4(-23, 48, -226, 19), Vector4(-13, 54, -227, 24),
+		Vector4(2, 51, -208, 24), Vector4(13, 43, -174, 23), Vector4(14, 34, -144, 13)])
+	_panel(bone, GRAPHITE, [Vector4(11, 47, -156, 31), Vector4(17, 52, -154, 37),
+		Vector4(34, 54, -120, 34), Vector4(40, 49, -101, 28)])
+	_panel(bone, GRAPHITE, [Vector4(41, 45, -100, 27), Vector4(49, 55, -104, 39),
+		Vector4(69, 53, -87, 29), Vector4(74, 47, -76, 22)])
+	_loft(bone, RUBBER, [Vector4(74, 60, 69, -3), Vector4(82, 68, 75, -3),
+		Vector4(113, 73, 78, 0), Vector4(122, 68, 74, 0), Vector4(119, 51, 55, 0)])
+	_loft(bone, STEEL, [Vector4(86, 67, 75, -3), Vector4(89, 72, 79, -3),
+		Vector4(97, 72, 79, -3), Vector4(100, 68, 74, -3)])
+	_loft(bone, ORANGE, [Vector4(103, 72, 79, 0), Vector4(111, 74, 80, 0)])
 
 
 func _waist() -> void:
-	_loft(HIP, CANVAS, [Vector4(-100, 110, 83, 13), Vector4(-65, 166, 118, 10),
+	_loft(HIP, LINER, [Vector4(-100, 110, 83, 13), Vector4(-65, 166, 118, 10),
 		Vector4(-24, 190, 137, 9), Vector4(40, 194, 139, 8), Vector4(89, 178, 126, 3)])
-	_loft(HIP, HIDE, [Vector4(39, 196, 141, 6), Vector4(44, 199, 144, 6),
-		Vector4(82, 192, 139, 4), Vector4(86, 188, 136, 4)])
+	_loft(HIP, WEBBING, [Vector4(15, 193, 138, 6), Vector4(21, 202, 148, 6),
+		Vector4(80, 199, 145, 4), Vector4(86, 188, 136, 4)])
+	_panel(HIP, STEEL, [Vector4(19, 40, -142, 7), Vector4(25, 50, -154, 9),
+		Vector4(73, 50, -154, 9), Vector4(79, 41, -142, 7)])
+	_panel(HIP, GRAPHITE, [Vector4(27, 36, -154, 5), Vector4(33, 40, -161, 8),
+		Vector4(65, 40, -161, 8), Vector4(71, 36, -154, 5)])
+	_panel(HIP, ORANGE, [Vector4(43, 18, -163, 1), Vector4(55, 18, -163, 1)])
 	for side: float in [-1.0, 1.0]:
-		_cord(HIP, Vector3(37 * side, 44, -139), Vector3(37 * side, 80, -139), 5, IRON)
-		var y := 62 + 18 * side
-		_cord(HIP, Vector3(-37, y, -139), Vector3(37, y, -139), 5, IRON)
-		_cord(HIP, Vector3(99 * side, 34, -119), Vector3(99 * side, 91, -114), 10, CANVAS)
-	_cord(HIP, Vector3(-37, 62, -144), Vector3(8, 62, -144), 3, IRON)
-	# The jacket recedes behind the eye line. Its upper end is outside even
-	# the steepest downward view, while its folded hem overhangs the belt.
+		# Paired shoulder webs run up and out from the belt to behind the eye line.
+		_panel(HIP, WEBBING, [Vector4(19, 23, -136, 5), Vector4(94, 24, -145, 6),
+			Vector4(147, 24, -129, 6), Vector4(197, 24, -89, 6), Vector4(261, 23, -32, 5),
+			Vector4(321, 23, 27, 5), Vector4(404, 19, 102, 3)], Vector2(74, 131) * side)
+		_panel(HIP, GRAPHITE, [Vector4(74, 24, -143, 4), Vector4(80, 30, -152, 9),
+			Vector4(117, 30, -146, 9), Vector4(125, 24, -134, 5)], Vector2(82, 90) * side)
+		_panel(HIP, STEEL, [Vector4(92, 23, -154, 6), Vector4(101, 23, -152, 6)],
+			Vector2(86, 86) * side)
+	# The upper end recedes behind the eye line even at full downward pitch.
 	_loft(HIP, JACKET, [Vector4(78, 191, 136, 9), Vector4(84, 203, 149, 8),
 		Vector4(97, 204, 150, 8), Vector4(102, 198, 144, 9), Vector4(126, 208, 151, 13),
 		Vector4(157, 205, 144, 20), Vector4(188, 190, 132, 32), Vector4(237, 180, 118, 62),
@@ -287,28 +329,33 @@ func _loft(bone: int, tint: Color, rows: Array[Vector4], cloth := false, power :
 				p.x *= 1.0 + 0.028 * fold
 				dye = tint.darkened(0.06 + 0.058 * fold)
 				pattern = Vector2(angle, row.x + FEMUR)
-			elif bone == HIP:
+			elif bone == HIP and tint != WEBBING:
 				p.y += 0.006 * sin(angle * 3.0 + row.x * 6.0)
 				p.z += 0.004 * sin(angle * 7.0 + row.x * 18.0)
 				if tint == JACKET:
 					pattern = Vector2(angle, 2.0 + row.x)
-			elif p.z < -0.155 and tint == HIDE:
-				dye = HIDE.lerp(WELT, smoothstep(-0.155, -0.22, p.z) * 0.68)
 			_vertex(bone, p, dye, Vector2(angle / TAU, p.y - p.z * 0.5), pattern, cloth)
 		if j > 0:
 			_join(SIDES)
 
 
-func _cord(bone: int, a: Vector3, b: Vector3, radius: float, tint: Color) -> void:
-	var along := (b - a).normalized()
-	var right := along.cross(Vector3.BACK if absf(along.z) < 0.98 else Vector3.UP).normalized()
-	var back := right.cross(along)
-	for end: Vector3 in [a, b]:
-		for k in 7:
-			var angle := k * TAU / 6.0
-			var p := end + (right * sin(angle) - back * cos(angle)) * radius
-			_vertex(bone, p * 0.001, tint, Vector2(p.x, p.y) * 0.001, Vector2.ZERO, false)
-	_join(6)
+# Form a curved panel over the suit. Rows are height, half width, front Z
+# and the sweep back to the sides. The returns sink into the underlying layer.
+func _panel(bone: int, tint: Color, rows: Array[Vector4], centers := Vector2.ZERO, knee := false) -> void:
+	var profile := [-1.0, -0.98, -0.91, -0.72, -0.45, 0.0, 0.45, 0.72, 0.91, 0.98, 1.0]
+	for j in range(-1, rows.size() + 1):
+		var row := rows[clampi(j, 0, rows.size() - 1)]
+		var progress := inverse_lerp(rows[0].x, rows[-1].x, row.x)
+		var center := lerpf(centers.x, centers.y, progress)
+		var lip := j == -1 or j == rows.size()
+		for t: float in profile:
+			var edge := smoothstep(0.91, 1.0, absf(t))
+			var depth := row.z + row.w * pow(absf(t), 2.6) + 8.0 * edge
+			var p := Vector3(center + t * row.y, row.x, depth + (12.0 if lip else 0.0)) * 0.001
+			var pattern := Vector2(0.0, p.y + FEMUR) if knee else Vector2.ZERO
+			_vertex(bone, p, tint, Vector2(p.x, p.y - p.z * 0.6), pattern, knee)
+		if j >= 0:
+			_join(profile.size() - 1)
 
 
 func _vertex(bone: int, p: Vector3, tint: Color, uv: Vector2, pattern: Vector2, cloth: bool) -> void:
@@ -323,7 +370,16 @@ func _vertex(bone: int, p: Vector3, tint: Color, uv: Vector2, pattern: Vector2, 
 		weight = smoothstep(0.029, 0.119, p.y)
 	_surface.set_bones(PackedInt32Array([bone, next, 0, 0]))
 	_surface.set_weights(PackedFloat32Array([1.0 - weight, weight, 0, 0]))
-	_surface.set_color(Color(tint, 0.38 if tint == IRON else (0.65 if tint == HIDE else 0.94)))
+	var roughness := 0.86
+	if tint == STEEL:
+		roughness = 0.29
+	elif tint == GRAPHITE:
+		roughness = 0.39
+	elif tint == CERAMIC or tint == ORANGE:
+		roughness = 0.46
+	elif tint == RUBBER:
+		roughness = 0.61
+	_surface.set_color(Color(tint, roughness))
 	_surface.set_uv(uv)
 	_surface.set_uv2(pattern)
 	_surface.add_vertex(p + _rig.get_bone_rest(bone).origin)
@@ -343,8 +399,7 @@ func _join(count: int) -> void:
 		_surface.add_index(b)
 
 
-# UV2 is the unbent trouser pattern. The reinforcement and its stitching stay
-# registered to the cloth even at full flexion. All visible parts batch together.
+# UV2 is the unbent pressure liner pattern. All visible parts batch together.
 func _workwear() -> ShaderMaterial:
 	var noise := FastNoiseLite.new()
 	noise.frequency = 0.068
@@ -358,27 +413,37 @@ func _workwear() -> ShaderMaterial:
 		void fragment() {
 			float dirt = texture(grime, UV * vec2(2.0, 3.0)).r;
 			float grit = texture(grime, UV * vec2(13.0, 21.0)).r;
-			vec3 dye = COLOR.rgb * (0.72 + 0.38 * dirt + 0.18 * grit);
+			float scuff = texture(grime, UV * vec2(54.0, 4.0)).r;
+			float score = smoothstep(0.68, 0.82, scuff) * smoothstep(0.42, 0.61, grit);
+			vec3 dye = COLOR.rgb * (0.73 + 0.31 * dirt + 0.18 * grit);
+			float metal = 0.81 * (1.0 - smoothstep(0.29, 0.4, COLOR.a));
+			if (COLOR.a < 0.5) {
+				float chip = max(score, smoothstep(0.65, 0.78, grit * 0.7 + dirt * 0.3));
+				dye = mix(dye, vec3(0.28, 0.32, 0.37), chip);
+				metal = mix(metal, 0.69, chip);
+			}
 			if (UV2.y > 2.0) {
 				float placket = abs(UV2.x) * 0.19;
 				dye *= 0.59 + 0.41 * smoothstep(0.009, 0.016, placket);
 				float zip = 1.0 - smoothstep(0.002, 0.004, placket);
-				dye += vec3(0.31, 0.24, 0.16) * zip * (0.72 + 0.28 * sin(UV2.y * 1040.0));
+				dye += vec3(0.18, 0.21, 0.24) * zip * (0.72 + 0.28 * sin(UV2.y * 1040.0));
 				dye *= 0.76 + 0.24 * smoothstep(0.001, 0.004, abs(UV2.y - 2.098));
-			} else if (dot(UV2, UV2) > 0.0) {
+			} else if (COLOR.a > 0.8 && dot(UV2, UV2) > 0.0) {
 				vec2 cut = vec2(abs(UV2.x) * 0.09, UV2.y);
 				vec2 q = abs(cut) - vec2(0.064, 0.086);
 				float panel = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - 0.025;
-				dye *= mix(vec3(0.67, 0.64, 0.61), vec3(1.0), smoothstep(-0.002, 0.001, panel));
+				dye *= mix(vec3(0.56, 0.61, 0.67), vec3(1.0), smoothstep(-0.002, 0.001, panel));
 				float edge = min(abs(panel + 0.006), abs(cut.x - 0.111));
 				float aa = max(fwidth(edge), 0.0005);
 				dye *= 0.68 + 0.32 * smoothstep(0.002, 0.005 + aa, edge);
 				float stitch = 1.0 - smoothstep(0.0006, 0.0014 + aa, edge);
-				dye += vec3(0.21, 0.17, 0.12) * stitch * (0.7 + 0.3 * sin(660.0 * (cut.x + cut.y)));
+				dye += vec3(0.11, 0.14, 0.18) * stitch * (0.7 + 0.3 * sin(660.0 * (cut.x + cut.y)));
 			}
 			ALBEDO = pow(dye, vec3(2.2));
-			ROUGHNESS = clamp(COLOR.a + 0.14 * (dirt - 0.5), 0.0, 1.0);
-			METALLIC = 1.0 - smoothstep(0.4, 0.55, COLOR.a);
+			ROUGHNESS = clamp(COLOR.a + 0.19 * (dirt - 0.5) + 0.1 * score, 0.2, 0.96);
+			METALLIC = metal;
+			CLEARCOAT = 0.22 * (1.0 - smoothstep(0.46, 0.56, COLOR.a));
+			CLEARCOAT_ROUGHNESS = 0.32 + 0.23 * grit;
 		}
 	"""
 	mat.set_shader_parameter("grime", ImageTexture.create_from_image(grain))

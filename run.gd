@@ -12,6 +12,7 @@ const Remains = preload("res://creatures/collapse.gd")
 const Audio = preload("res://audio/sound.gd")
 const Loadout = preload("res://player/loadout.gd")
 const Fields = preload("res://player/fields.gd")
+const Atmosphere = preload("res://player/atmosphere.gd")
 const SHIFT_CD := 12.0
 const WAVES := [
 	[Vector3(0,0,-15), Vector3(-6,1,-21), Vector3(5,0,-24)],
@@ -31,6 +32,7 @@ var viscera := Viscera.new()
 var audio := Audio.new()
 var loadout := Loadout.new()
 var fields := Fields.new()
+var air := Atmosphere.new()
 var enemies: Array[Enemy] = []
 var _waiting: Array[Enemy] = []
 var boss: Enemy
@@ -80,6 +82,8 @@ func _ready() -> void:
 	add_child(fx)
 	add_child(viscera)
 	add_child(audio)
+	add_child(air)
+	facility.connect_ambience(audio)
 	add_child(fields)
 	loadout.setup(self)
 	pilot.position = Vector3(0, 0.05, 4.4)

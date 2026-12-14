@@ -59,6 +59,7 @@ var _last_slam := false
 var _aim := Vector3.FORWARD
 var _side := 1.0
 var _stride := Vector3.ZERO
+var _momentum := Vector3.ZERO
 var _fall_speed := 0.0
 var _wall := Vector3.ZERO
 var _bypass := Vector3.ZERO
@@ -108,12 +109,17 @@ func inflict_stasis(seconds: float) -> void:
 	_skin.set_frost(0.55 if is_boss() else 1.0)
 
 
+func displace(impulse: Vector3) -> void:
+	var weight := 0.12 if is_boss() else 1.0
+	_momentum = (_momentum + impulse.slide(Vector3.UP) * weight).limit_length(13.0)
+
 func take_hit(amount: int, impulse := Vector3.ZERO) -> void:
 	if _hp <= 0 or amount <= 0:
 		return
 	_hp -= amount
 	stir_after = 0.0
 	_hurt = 1.0
+	if impulse.length_squared() > 8.0: displace(impulse)
 	if _hp <= 0:
 		collision_layer = 0
 		collision_mask = 0
@@ -140,7 +146,9 @@ func _physics_process(delta: float) -> void:
 			sound.emit("roar" if is_boss() else "breath", _origin())
 		return
 	if step <= 0.0:
-		velocity = Vector3.ZERO
+		velocity = _momentum
+		if not _momentum.is_zero_approx(): move_and_slide()
+		_momentum = _momentum.move_toward(Vector3.ZERO, delta * 18.0)
 		_skin.animate(_time, 0.0, _windup, _hurt)
 		return
 	_hurt = maxf(0.0, _hurt - step * 5.5)
@@ -178,7 +186,8 @@ func _physics_process(delta: float) -> void:
 	if is_on_ceiling():
 		_fall_speed = minf(0.0, _fall_speed)
 	_fall_speed -= 24.0 * step
-	velocity = (_stride + Vector3.UP * _fall_speed) * rate
+	velocity = (_stride + Vector3.UP * _fall_speed + _momentum) * rate
+	_momentum = _momentum.move_toward(Vector3.ZERO, step * 18.0)
 	move_and_slide()
 	if _rush_left > 0.0:
 		_rush_contact(step)

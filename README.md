@@ -8,24 +8,32 @@ An original first-person horror game for Apple Silicon, built with Godot 4.8, GD
 | --- | --- |
 | ![Arrival airlock](docs/airlock.jpg) | ![The breach](docs/eclipse.jpg) |
 
-### Dead Shift 0.5 · Orbital Assault
+### Dead Shift 0.6 · Afterburn
 
 You are an orbital infantry survivor in a sealed pressure suit. Each of the ten modules has its own silhouette, animation, HUD color and recharge clocks. All slots are available from the start. Number keys select directly; the mouse wheel cycles through the kit. **R** returns to the previous device during play.
 
 | Slot | Module | Primary | Alternate |
 | --- | --- | --- | --- |
-| 1 | Vector | Rapid ion pulses | Piercing phase rail |
-| 2 | Prism | Close-range scatter | Repulsion wave |
-| 3 | Arc Loom | Chain lightning | Arc seed; a chain hit overloads it |
-| 4 | Null Star | Sticky gravity well | Collapse all active wells |
-| 5 | Rime | Stasis ray | Shatter frozen targets nearby |
-| 6 | Medlink | Restore health and armor, scan for hostiles | Temporary barrier |
-| 7 | Shardstorm | Ricocheting crystals | Radial shard bloom |
-| 8 | Tripline | Create an energy filament | Discharge all filaments |
-| 9 | Comet | Explosive plasma orb | Triple flare |
-| 0 | Aphelion | Steer a miniature star; either click releases the nova | Launch autonomously |
+| 1 | Vector | Accelerating ion stream builds heat | Piercing echo consumes the accumulated heat |
+| 2 | Prism | Broad scatter and a distinct cycling beat | Heavier twin blast with longer recovery |
+| 3 | Arc Loom | Lightning jumps between nearby creatures | A charged seed clings to surfaces and overloads on contact with the arc |
+| 4 | Null Star | Three persistent wells draw enemies together | Collapse all active wells |
+| 5 | Rime | Frost builds into a brittle freeze | Shatter frozen targets; chill the rest |
+| 6 | Medlink | Suit repair and a six-second bioscan | Convert intercepted energy to armor |
+| 7 | Shardstorm | A fan of individually bouncing hot fragments | An arcing flak core bursts on contact |
+| 8 | Tripline | Nearby filaments link into a continuous fence | Discharge all filaments |
+| 9 | Comet | Accelerating projectile, exhaust and a concussive blast | Staggered, seeking three-comet salvo |
+| 0 | Aphelion | Steer a miniature star; either click releases the nova | Autonomous seeking star |
 
 ![Orbit suit, gear selection and devices](docs/loadout.jpg)
+
+The crosshair reflects the selected module, its live charge and its current response. Every slot recharges independently. A frozen creature can also be shattered by switching to another module.
+
+| Returning fragments | Comet impact |
+| --- | --- |
+| ![Illuminated ricochets](docs/ricochets.jpg) | ![Comet detonation](docs/comet.jpg) |
+
+Moving lights follow energy effects through the rooms. Nearby fragments share a light when a swarm is dense. Smoke sheds from the moving trail and lingers after impact. Rising soot, turbulent steam, cooling embers and volumetric fire share the level's lighting and depth.
 
 ### The descent
 
@@ -95,7 +103,15 @@ mkdir -p builds
 "$GODOT" --headless --export-release 'Apple Silicon' builds/HELLSINK.app
 ```
 
-`tests/mission.gd` exercises the live scene tree, gates, corpse settling and both checkpoint restores. It moves directly between arena test locations, walks the actual capsule through the extended route and clears waves programmatically. `tests/frames.gd` requires a graphical session and saves Metal-rendered PNGs under `builds/`. Build output is ignored by Git.
+`tests/mission.gd` exercises the live scene tree, gates, corpse settling and checkpoint restores. It moves directly between arena test locations, walks the actual capsule through the extended route and clears waves programmatically. `tests/frames.gd` requires a graphical session and saves Metal-rendered PNGs under `builds/`. Build output is ignored by Git.
+
+To run the effects checks and record a 30 fps preview with the in-game mix:
+
+```sh
+"$GODOT" --script tests/effects.gd --fixed-fps 30 --write-movie "$PWD/builds/Afterburn.avi" --quit-after 1120
+```
+
+The sequence checks returning fragments, secondary fragmentation, moving light positions, lingering exhaust, heat discharge and linked fences. It uses staged viewpoints without saving mission progress.
 
 `tests/finale.gd` runs a synthetic, perfect-tracking pilot from the boss checkpoint. It uses suit actions and ordinary incoming damage. This checks that the fight can be completed, not how long a human player will take. `tests/arsenal.gd` switches through all ten slots and exercises the controls, effects, cameras and HUD. It then forces all three reinforcement thresholds for a 14-actor stress sample with the pilot protected. The reported intervals are wall-clock milliseconds between post-draw signals, not isolated GPU timings.
 

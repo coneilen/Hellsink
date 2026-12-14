@@ -229,9 +229,11 @@ func _controls(p: Vector2) -> void:
 	_text("Cycle", row + Vector2(451, 24), 19, PAPER, 72)
 	_key(row + Vector2(543, 0), "R  /  PAD Y", 102)
 	_text("Previous", row + Vector2(657, 24), 19, PAPER, 87)
-	_guide_note(p + Vector2(0, 339), 0, "RMB fires a piercing beam", 272)
+	_guide_note(p + Vector2(0, 339), 0, "RMB   Piercing echo", 272)
 	_guide_note(p + Vector2(0, 369), 1, "Close-range scatter", 272)
-	_guide_note(p + Vector2(310, 339), 3, "Trigger sticky gravity orbs remotely", 434)
+	_guide_note(p + Vector2(310, 339), 3, "Gravity wells", 164)
+	_lock_mark(p + Vector2(503, 333))
+	_text("Valid special target", p + Vector2(521, 339), 17, ASH, 223)
 	_guide_note(p + Vector2(310, 369), 9, "Steer with mouse  /  LMB or RMB releases nova", 434)
 
 
@@ -342,6 +344,7 @@ func _loadout(p: Vector2, selected: int, compact: bool, opacity: float = 1.0) ->
 
 func _gameplay() -> void:
 	var center: Vector2 = _canvas * 0.5
+	var slot := clampi(int(_view.get("slot", 0)), 0, SLOTS.size() - 1)
 	var hurt: float = clampf(float(_view.get("hurt", 0.0)), 0.0, 1.0)
 	if hurt > 0.0:
 		draw_texture_rect(_wound, Rect2(Vector2.ZERO, _canvas), false, Color(1, 1, 1, hurt))
@@ -351,7 +354,7 @@ func _gameplay() -> void:
 		_contacts(_view.get("contacts", []))
 	if _view.get("guiding", false):
 		_flight(center)
-	_reticle(center, clampf(float(_view.get("hit", 0.0)), 0.0, 1.0))
+	_reticle(center, slot)
 	var boss_hp := float(_view.get("boss_hp", -1.0))
 	if boss_hp >= 0.0:
 		_regent(Vector2(center.x - 330, 39), minf(1.0, boss_hp))
@@ -373,7 +376,6 @@ func _gameplay() -> void:
 		_notice(prompt, Vector2(center.x, center.y + 168), PAPER)
 	# Leave the map's bottom edge clear, including on a 16:9 viewport.
 	var y := _canvas.y - 148
-	var slot := clampi(int(_view.get("slot", 0)), 0, SLOTS.size() - 1)
 	_vitals(Vector2(54, y))
 	_equipment(Vector2(_canvas.x - 514, y), slot)
 	var switch_left := float(_view.get("switch_left", 0.0))
@@ -390,13 +392,6 @@ func _contacts(points: Array) -> void:
 
 
 func _flight(center: Vector2) -> void:
-	# Echo the broken orbit in Aphelion's glyph without covering the aim point.
-	for i in range(4):
-		var angle := i * PI * 0.5
-		draw_arc(center, 49, angle + 0.34, angle + 1.23, 24, Color(INK, 0.8), 4, true)
-		draw_arc(center, 49, angle + 0.34, angle + 1.23, 24, NOVA, 2, true)
-		var dir := Vector2.RIGHT.rotated(angle)
-		draw_line(center + dir * 43, center + dir * 55, NOVA, 2)
 	var p := Vector2(center.x - 302, _canvas.y - 265)
 	_plate(p, 604, 84, PANEL, Color(NOVA, 0.65), 14)
 	_device_icon(p + Vector2(37, 42), 9, NOVA)
@@ -432,17 +427,140 @@ func _notice(value: String, center: Vector2, color: Color) -> void:
 	_text(value, p + Vector2(16, 34), 23, color, w - 32, HORIZONTAL_ALIGNMENT_CENTER)
 
 
-func _reticle(center: Vector2, hit: float) -> void:
-	for i in range(4):
-		var dir: Vector2 = Vector2.RIGHT.rotated(i * PI * 0.5)
-		draw_line(center + dir * 5, center + dir * 14, Color("000000b3"), 4.0)
-		draw_line(center + dir * 6, center + dir * 13, PAPER, 2.0)
-		if hit > 0.0:
-			var diag: Vector2 = dir.rotated(PI * 0.25)
-			var start: Vector2 = center + diag * (11 + 6 * hit)
-			draw_line(start, start + diag * 11, Color(0, 0, 0, hit), 5.0, true)
-			draw_line(start, start + diag * 11, Color(SIGNAL, hit), 3.0, true)
-	draw_circle(center, 1.6, PAPER)
+# A dark keyline keeps the fine sight marks readable against both sparks and steel.
+func _sight_line(a: Vector2, b: Vector2, color: Color, width: float = 2.0) -> void:
+	draw_line(a, b, Color(INK, 0.88 * color.a), width + 2.2, true)
+	draw_line(a, b, color, width, true)
+
+
+func _sight_path(points: PackedVector2Array, color: Color, width: float = 2.0) -> void:
+	draw_polyline(points, Color(INK, 0.88 * color.a), width + 2.2, true)
+	draw_polyline(points, color, width, true)
+
+
+func _sight_arc(c: Vector2, radius: float, angle: float, half_span: float, color: Color, width: float = 2.0) -> void:
+	draw_arc(c, radius, angle - half_span, angle + half_span, 16, Color(INK, 0.88 * color.a), width + 2.2, true)
+	draw_arc(c, radius, angle - half_span, angle + half_span, 16, color, width, true)
+
+
+func _sight_node(p: Vector2, radius: float, color: Color) -> void:
+	draw_circle(p, radius + 1.3, INK, true, -1.0, true)
+	draw_circle(p, radius, color, true, -1.0, true)
+
+
+func _lock_mark(c: Vector2) -> void:
+	var x := Vector2(6, 0)
+	var y := Vector2(0, 6)
+	_sight_path(PackedVector2Array([c - y, c + x, c + y, c - x, c - y]), PAPER, 1.7)
+
+
+func _reticle(c: Vector2, slot: int) -> void:
+	var ready := clampf(float(_view.get("primary_ready", 1.0)), 0.0, 1.0)
+	var kick := clampf(float(_view.get("kick", 0.0)), 0.0, 1.0)
+	var stored := clampf(float(_view.get("stored", 0.0)), 0.0, 1.0)
+	var locked := bool(_view.get("locked", false))
+	var guiding := bool(_view.get("guiding", false))
+	var accent: Color = _view.get("accent", TINTS[slot])
+	var tint := accent.lerp(PAPER, 0.12 + 0.22 * stored)
+	# The short impulse opens the sight; the actual recharge curve settles it.
+	var gap := 9.0 + 6.0 * kick + 4.0 * (1.0 - ready)
+	var white := ASH.lerp(PAPER, ready)
+	match (9 if guiding else slot):
+		0: # Vector — keep the beam axis fine as the lateral heat ticks grow.
+			var heat := tint.lerp(SIGNAL, smoothstep(0.25, 1.0, stored))
+			for side: float in [-1.0, 1.0]:
+				var x := Vector2(side, 0)
+				var y := Vector2(0, side)
+				_sight_line(c + x * (gap - 2), c + x * (gap + 7), white, 1.8)
+				_sight_line(c + y * (gap - 2), c + y * (gap + 3), white, 1.6)
+				var tick := c + x * (gap + 11)
+				var span := Vector2(0, 2 + 7 * stored)
+				_sight_line(tick - span, tick + span, heat)
+				if kick > 0.0:
+					_sight_line(c + y * (gap + 7), c + y * (gap + 12), Color(heat, kick))
+		1: # Prism — four heavy jaws flare wide and close together.
+			var radius := 17.0 + 15.0 * kick + 8.0 * (1.0 - ready)
+			for i in range(4):
+				var angle := i * PI * 0.5
+				var dir := Vector2.RIGHT.rotated(angle)
+				_sight_arc(c, radius, angle, 0.33 + 0.14 * ready, tint, 3.5)
+				_sight_line(c + dir * (radius - 9), c + dir * (radius - 5), white)
+		2: # Arc Loom — offset conductors jump only while discharging.
+			var jump := kick * sin(_clock * 41.0) * 2.0
+			for side: float in [-1.0, 1.0]:
+				var x := Vector2(side, 0)
+				var y := Vector2(0, side * (3 + jump))
+				_sight_path(PackedVector2Array([c + x * (gap + 14) - y, c + x * (gap + 6) - y,
+					c + x * (gap + 8) + y, c + x * gap + y]), tint, 2.2)
+			_sight_node(c - Vector2(0, gap + 4), 1.8 + 1.7 * stored, white)
+		3: # Null Star — opposing wells with a node at each leading edge.
+			var phase := _clock * 0.65 + kick * 0.6
+			for i in range(2):
+				var angle := phase + i * PI
+				var radius := gap + 6.0
+				_sight_arc(c, radius, angle, 0.68, tint)
+				_sight_node(c + Vector2.RIGHT.rotated(angle + 0.68) * radius, 2.1 + stored, white)
+		4: # Rime — six broken crystal tips grow branches as frost builds.
+			for i in range(6):
+				var dir := Vector2.UP.rotated(i * TAU / 6.0)
+				var root := c + dir * (gap + 4 * kick)
+				_sight_line(root, root + dir * (6 + stored * 5), tint)
+				if stored > 0.0:
+					var fork := root + dir * 3
+					var wing := dir.orthogonal() * 4
+					_sight_path(PackedVector2Array([fork + dir * 4 - wing, fork, fork + dir * 4 + wing]), Color(PAPER, stored), 1.6)
+		5: # Medlink — open triage cross under a protective shield outline.
+			for i in range(4):
+				var dir := Vector2.RIGHT.rotated(i * PI * 0.5)
+				_sight_line(c + dir * (gap - 1), c + dir * (gap + 6), tint, 3.5)
+			var rim := gap + 11.0
+			var shield := ICE if float(_view.get("shield_left", 0.0)) > 0.0 else white
+			_sight_path(PackedVector2Array([c + Vector2(-rim, 4), c + Vector2(-rim, rim * 0.6),
+				c + Vector2(0, rim + 4), c + Vector2(rim, rim * 0.6), c + Vector2(rim, 4)]), shield, 1.7)
+		6: # Shardstorm — folded rebound angles and a split flak core.
+			var flak := clampf(float(_view.get("alt_ready", 1.0)), 0.0, 1.0)
+			for side: float in [-1.0, 1.0]:
+				var x := Vector2(side, 0)
+				var y := Vector2(0, side)
+				var edge := c + x * (gap + 9)
+				_sight_path(PackedVector2Array([edge - x * 9 - y * 13, edge, edge - x * 6 + y * 9,
+					edge + x * 2 + y * 9]), tint, 2.3)
+				_sight_node(c + y * (gap + 3 - 2 * flak), 1.5 + flak, tint.lerp(PAPER, flak))
+		7: # Tripline — staggered fence posts, leaving the link open at center.
+			for side: float in [-1.0, 1.0]:
+				var post := c + Vector2(side * (gap + 9), 0)
+				var pin := post + Vector2(0, -side * 7)
+				_sight_line(post - Vector2(0, 12), post + Vector2(0, 12), tint, 2.4)
+				_sight_line(pin, c + c.direction_to(pin) * 8, white, 1.6)
+				_sight_node(pin, 2.5, tint)
+		8: # Comet — a splash cradle with two rising salvo trails.
+			_sight_arc(c, gap + 9, PI * 0.5, 0.9, tint, 2.6)
+			_sight_line(c + Vector2(0, gap), c + Vector2(0, gap + 5), white)
+			for side: float in [-1.0, 1.0]:
+				var tip := c + Vector2(side * (gap + (0 if locked else 5)), -gap)
+				_sight_line(tip + Vector2(side * 7, 13), tip, tint)
+				_sight_node(tip, 2.3, white)
+		9: # Aphelion — the seeking star opens into a larger flight orbit.
+			var orbit := 49.0 if guiding else gap + 13.0
+			for i in range(4):
+				var angle := i * PI * 0.5
+				var dir := Vector2.RIGHT.rotated(angle)
+				var root := c + dir * gap
+				var wing := dir.orthogonal() * 3.0
+				_sight_path(PackedVector2Array([root - wing, root + dir * 8, root + wing]), NOVA, 1.7)
+				_sight_arc(c, orbit, angle + PI * 0.25, 0.44 if guiding else 0.24, NOVA)
+				if guiding:
+					_sight_line(c + dir * 43, c + dir * 55, NOVA)
+	# Target validity and hit confirmation must stay legible over every silhouette.
+	if locked:
+		_lock_mark(c)
+	_sight_node(c, 1.7, PAPER)
+	var hit := clampf(float(_view.get("hit", 0.0)), 0.0, 1.0)
+	if hit > 0.0:
+		for i in range(4):
+			var diag := Vector2.RIGHT.rotated(PI * 0.25 + i * PI * 0.5)
+			var start := c + diag * (11 + 6 * hit)
+			_sight_line(start, start + diag * 11, Color(SIGNAL, hit), 3.0)
 
 
 func _vitals(p: Vector2) -> void:
@@ -481,9 +599,9 @@ func _action_label(slot: int, alternate: bool) -> String:
 		return "Release nova"
 	var fallback := "Alternate" if alternate else "Primary"
 	match slot:
-		0: fallback = "Piercing beam" if alternate else "Ion stream"
-		1: fallback = "Focus" if alternate else "Close scatter"
-		3: fallback = "Remote trigger" if alternate else "Sticky orb"
+		0: fallback = "Piercing echo" if alternate else "Ion stream"
+		1: fallback = "Alternate" if alternate else "Close scatter"
+		3: fallback = "Alternate" if alternate else "Gravity well"
 	return str(_view.get("secondary" if alternate else "primary", fallback))
 
 

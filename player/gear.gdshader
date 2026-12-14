@@ -5,6 +5,8 @@ uniform vec4 flux : source_color = vec4(0.1, 0.95, 1.0, 1.0);
 uniform float clock = 0.0;
 uniform float flare = 0.0;
 uniform float charge = 0.0;
+uniform float stored = 0.0;
+uniform float alternate = 1.0;
 
 varying vec3 rest;
 varying flat int finish;
@@ -14,8 +16,9 @@ void vertex() {
 	rest = VERTEX;
 	if (finish == 10) {
 		// All vertices of a filament sample the same moving field at each bend.
-		vec3 p = VERTEX * 79.0;
-		VERTEX += sin(p.zxy + 37.0 * clock) * cos(p.yzx - 19.0 * clock) * (0.003 + 0.004 * charge);
+		vec3 p = VERTEX * 84.0;
+		float jump = floor(clock * 21.0) * 8.3;
+		VERTEX += sin(p.zxy + jump) * cos(p.yzx - 27.0 * clock) * (0.007 + 0.006 * flare);
 	}
 }
 
@@ -41,7 +44,9 @@ vec3 vitals(vec2 uv, vec3 led) {
 	wave -= 0.15 * max(0.0, 1.0 - abs(x-0.47)*20.0);
 	wave += 0.07 * max(0.0, 1.0 - abs(x-0.65)*9.0);
 	float trace = (1.0 - smoothstep(0.012,0.039,abs(uv.y-wave))) * step(abs(uv.x-0.5),0.46);
-	screen += led * (badge + 0.63 * bar + 0.28 * rule + trace * 1.25);
+	float sweep = 1.0 - smoothstep(0.0,0.12,abs(uv.x-fract(clock*0.74)));
+	screen += led * (badge + 0.63 * bar + 0.28 * rule + trace * 1.25 + 0.25*sweep);
+	screen += vec3(0.2,0.7,1.0) * (1.0-alternate) * (rule+badge);
 	return screen * (0.95 + 0.05 * sin(uv.y * 260.0));
 }
 
@@ -49,8 +54,8 @@ vec3 tracker(vec2 uv, vec3 led) {
 	vec2 p = (uv - 0.5) * vec2(2.17, 1.0);
 	float r = length(p);
 	vec2 q = abs(p);
-	float aperture = 0.32 - 0.11 * charge;
-	float halo = 1.0 - smoothstep(0.009,0.022,abs(r-aperture));
+	float aperture = 0.32 - 0.11 * charge - 0.045 * stored;
+	float halo = 1.0 - smoothstep(0.014,0.033,abs(r-aperture));
 	float ticks = step(0.58,cos(atan(p.y,p.x+0.00001)*24.0)) * (1.0-smoothstep(0.018,0.03,abs(r-0.415)));
 	float crosshair = (1.0 - smoothstep(0.006,0.02,min(q.x,q.y))) * step(0.065,r) * step(r,0.43);
 	float brackets = max(rect(q,vec2(0.58,0.265),vec2(0.016,0.12)),
@@ -59,8 +64,11 @@ vec3 tracker(vec2 uv, vec3 led) {
 	levels *= 0.18 + 0.82 * step(q.y,0.19 + 0.11*sin(clock*2.6) + charge*0.19);
 	float dot_light = 1.0 - smoothstep(0.025,0.046,r);
 	float sweep = 1.0 - smoothstep(0.0,0.056,abs(p.y - 0.43*sin(clock*1.9)));
-	return led * (0.025 + halo + ticks*0.4 + crosshair*0.45 + levels + 0.14*sweep)
-		+ vec3(1.0,0.44,0.04) * (brackets + dot_light);
+	vec2 lock = abs(vec2(p.x+p.y,p.x-p.y))*0.707;
+	float diamond = 1.0 - smoothstep(0.007,0.018,abs(max(lock.x,lock.y)-0.108));
+	float auto_scan = step(q.x,0.42) * step(q.y,0.43) * sweep * (1.0-alternate);
+	return led * (0.025 + halo*1.5 + ticks*0.9 + crosshair*0.85 + levels + 0.16*sweep + auto_scan)
+		+ vec3(1.0,0.54,0.09) * (brackets + 2.0 * dot_light + diamond);
 }
 
 void fragment() {
@@ -79,12 +87,30 @@ void fragment() {
 		glow = finish == 13 ? vitals(UV,led) : tracker(UV,led);
 		rough = 0.27;
 	} else if (finish == 18) {
-		float facet = abs(dot(NORMAL, normalize(vec3(0.63,0.71,0.29))));
-		float vein = 1.0 - smoothstep(0.015,0.065,abs(oil.b + pits.r*0.18 - 0.54));
-		paint *= 0.38 + 0.5 * facet;
-		glow = mix(vec3(0.7,0.07,0.002),led,facet) * (0.28 + 0.6*facet + vein + rim) * drive;
-		rough = 0.17;
-		metal = 0.38;
+		float heat = 0.48 + oil.g * 0.4 + 0.12 * sin(clock*13.0 + rest.z*145.0);
+		paint = vec3(0.15,0.024,0.003);
+		glow = mix(vec3(1.0,0.065,0.001),vec3(1.0,0.68,0.09),heat*heat) * (heat + flare*2.4 + 0.3*charge);
+	} else if (finish == 23) {
+		float flash = smoothstep(0.15,0.85,flare);
+		paint = led * 0.14;
+		glow = mix(led,vec3(1.0,0.89,0.64),flash) * (0.24 + 0.85*charge + 7.5*flash);
+	} else if (finish == 25) {
+		float wave = 0.5 + 0.5*sin(clock*8.5 - length(rest.xy)*154.0 + rest.z*52.0);
+		paint = vec3(0.1,0.01,0.0);
+		glow = mix(vec3(1.0,0.045,0.003),vec3(1.0,0.39,0.035),wave * charge);
+		glow *= (0.16 + 1.35*charge + flare*3.7) * (0.69 + 0.6*wave + rim);
+	} else if (finish == 26) {
+		float lit = step(floor(UV.x*10.0)+0.5,charge*10.0);
+		paint = vec3(0.012);
+		glow = led * step(0.17,fract(UV.x*10.0)) * (0.065 + lit*1.3);
+	} else if (finish == 28) {
+		float breath = 0.5 + 0.5*sin(clock*4.8);
+		paint = led*0.12;
+		glow = led*(0.43 + 1.9*stored*breath + 2.7*flare + 0.5*(1.0-alternate));
+	} else if (finish == 29) {
+		float pulse = 0.5 + 0.5*cos(rest.x*127.0 + rest.y*64.0 - clock*11.0);
+		paint = led*0.13;
+		glow = mix(led,vec3(0.75,0.95,1.0),0.34*pulse) * (0.61 + 1.5*(1.0-alternate) + pulse);
 	} else if (finish == 19) {
 		float sweep = pow(max(0.0,cos(rest.x * 23.0 - sin(clock * 3.0)*2.8)),14.0);
 		glow = mix(led, vec3(1.0),sweep*0.6) * (0.8 + 2.2*sweep) * drive;
@@ -96,11 +122,12 @@ void fragment() {
 		glow = mix(led,vec3(1.0,0.96,0.84),knots) * (0.76 + 1.8*knots + rim) * drive;
 	} else if (finish == 11) {
 		paint = vec3(0.0);
-		glow = led * pow(rim, 1.65) * drive * 1.7;
+		glow = led * pow(rim, 1.65) * drive * (1.7 + stored*(1.0+sin(clock*4.8)));
 		rough = 1.0;
 	} else if (finish == 12) {
 		float seam = abs(oil.r + 0.27 * pits.g - 0.65);
-		float frost = 1.0 - smoothstep(0.008, 0.082, seam);
+		float bloom = max(flare, (1.0-charge)*(1.0-charge));
+		float frost = 1.0 - smoothstep(0.008, 0.082 + 0.19*bloom, seam);
 		paint *= 0.14 + 0.38 * oil.b + 0.25 * frost;
 		glow = mix(led,vec3(0.68,0.95,1.0),frost) * (0.18 + rim + 0.44 * oil.g) * drive;
 		rough = 0.18 + 0.25 * frost;
@@ -143,7 +170,13 @@ void fragment() {
 		glow = paint * (vec3(0.085) + sky * (0.32 * lift + 0.12 * rim));
 		glow += sky * (0.035 + 0.21 * metal) * (rim + glint);
 		glow += led * (0.015 + 0.1 * charge + 0.37 * flare) * (sqrt(paint) + 0.6 * rim);
-		if (finish == 6) {
+		if (finish == 24) {
+			glow += paint * 0.34;
+		} else if (finish == 27) {
+			metal = 0.73;
+			rough = 0.24 + 0.13*wear;
+			glow += sky * (0.035 + 0.21*rim + 0.3*glint) + paint*0.17;
+		} else if (finish == 6) {
 			glow += paint * 0.24;
 		}
 	}

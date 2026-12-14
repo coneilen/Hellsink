@@ -6,22 +6,6 @@ const BLOOD := Color(1.0, 0.025, 0.065)
 const ION := Color(0.035, 0.94, 1.0)
 
 
-class StarLight:
-	extends OmniLight3D
-
-	var phase := 0.0
-
-	func _init() -> void:
-		light_color = ION
-		light_volumetric_fog_energy = 0.16
-		omni_range = 5.5
-		light_energy = 3.0
-
-	func _process(delta: float) -> void:
-		phase += delta * 9.0
-		light_energy = 3.0 + 0.85 * sin(phase) + 0.28 * sin(phase * 2.7)
-
-
 class Mote:
 	var origin: Vector3
 	var axes: Basis
@@ -42,6 +26,7 @@ class Batch:
 	var pool: Array[Mote] = []
 	var live := 0
 	var recycle := 0
+	var defer_upload := false
 
 	func _init(shape: Mesh, surface: Material, capacity: int) -> void:
 		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -64,7 +49,8 @@ class Batch:
 			if live == pool.size():
 				pool.append(Mote.new())
 			live += 1
-			multimesh.visible_instance_count = live
+			if not defer_upload:
+				multimesh.visible_instance_count = live
 			if live == 1:
 				set_process(true)
 		var p := pool[slot]
@@ -74,18 +60,20 @@ class Batch:
 		p.size = size
 		p.target = target
 		p.axes = axes
-		p.age = 0.0
+		# Physics-driven traces get their first upload and age zero together.
+		p.age = -1.0 if defer_upload else 0.0
 		p.velocity = Vector3.ZERO
 		p.gravity = 0.0
 		p.spin = 0.0
-		_draw_slot(slot, p)
+		if not defer_upload:
+			_draw_slot(slot, p)
 		return p
 
 	func _process(delta: float) -> void:
 		var i := 0
 		while i < live:
 			var p := pool[i]
-			p.age += delta
+			p.age = 0.0 if p.age < 0.0 else p.age + delta
 			if p.age >= p.life:
 				live -= 1
 				pool[i] = pool[live]
@@ -112,13 +100,17 @@ class Batch:
 
 
 var _streaks: Batch
+var _traces: Batch
+var _chips: Batch
 var _rings: Batch
 var _flashes: Batch
 var _quad := QuadMesh.new()
 var _ball := SphereMesh.new()
 var _thorn := ImmediateMesh.new()
 var _blade := ImmediateMesh.new()
-var _gold := ImmediateMesh.new()
+var _comet := ImmediateMesh.new()
+var _flak := ImmediateMesh.new()
+var _splinter := ImmediateMesh.new()
 var _satellites := ImmediateMesh.new()
 var _wake := CylinderMesh.new()
 var _fence := ShaderMaterial.new()
@@ -135,6 +127,14 @@ func _init() -> void:
 	light.vertex_color_use_as_albedo = true
 	_streaks = Batch.new(BoxMesh.new(), light, 512)
 	add_child(_streaks)
+	# A separate draw batch for high-frequency traces: 60 shards x 90 Hz x ~40 ms.
+	_traces = Batch.new(_trace_mesh(), light, 320)
+	_traces.defer_upload = true
+	add_child(_traces)
+	var grit := light.duplicate() as StandardMaterial3D
+	grit.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
+	_chips = Batch.new(BoxMesh.new(), grit, 192)
+	add_child(_chips)
 
 	var wave := light.duplicate() as StandardMaterial3D
 	wave.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -163,10 +163,26 @@ func _init() -> void:
 	_quad.material = halo
 	_setup_ball()
 	_setup_shards()
+	_setup_metal()
+	_setup_splinter()
 	_setup_wake()
 	_setup_fence()
 	_setup_corona()
 	_setup_marker()
+
+
+# One tapered, feathered dash per trace. Local -Z is the bright leading edge.
+func _trace_mesh() -> Mesh:
+	var mesh := ImmediateMesh.new()
+	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i in 5:
+		var side := Vector3.RIGHT.rotated(Vector3.BACK, TAU * i / 4.0)
+		mesh.surface_set_color(Color.WHITE)
+		mesh.surface_add_vertex(Vector3.FORWARD * 0.5 + side * 0.5)
+		mesh.surface_set_color(Color(Color.WHITE, 0.0))
+		mesh.surface_add_vertex(Vector3.BACK * 0.5 + side * 0.09)
+	mesh.surface_end()
+	return mesh
 
 
 # A feathered trailing edge and a short vertical lip keep the wave visible edge-on.
@@ -227,8 +243,6 @@ func _setup_ball() -> void:
 				float fire = clamp(0.65 - local.z + 0.3 * vein + 0.23 * lobe, 0.0, 1.0);
 				ALBEDO = vec3(1.8, 0.045, 0.002) + vec3(2.0, 1.24, 0.29) * fire * fire
 					+ vec3(1.0, 0.38, 0.01) * heat;
-			} else if (kind == 7) {
-				ALBEDO = vec3(2.2, 0.075, 0.006) + vec3(1.8, 0.81, 0.09) * (heat + 0.3 * (1.0 - local.z));
 			} else if (kind == 8) {
 				float fusion = 0.52 + 0.25 * sin(t * 1.8) + 0.32 * vein + heat;
 				ALBEDO = vec3(0.08, 1.5, 2.8) + vec3(0.84, 1.1, 1.2) * fusion;
@@ -276,14 +290,6 @@ func _setup_shards() -> void:
 		_shard(_blade, Vector3.FORWARD * 0.47, Vector3(0.55 * side, 0.0, 0.34),
 			Vector3(0.26 * side, 0.0, -0.05), 0.18, 0.045, cyan)
 	_blade.surface_end()
-	var gold := mat.duplicate() as StandardMaterial3D
-	gold.emission_enabled = true
-	gold.emission = Color(1.0, 0.48, 0.015)
-	gold.emission_energy_multiplier = 1.45
-	_gold.surface_begin(Mesh.PRIMITIVE_TRIANGLES, gold)
-	_shard(_gold, Vector3.FORWARD * 0.19, Vector3.BACK * 0.13, Vector3.ZERO,
-		0.062, 0.05, Color(1.0, 0.72, 0.04))
-	_gold.surface_end()
 
 	# A single rotating mesh per star, with two staggered bands of crystals.
 	var orbit := ShaderMaterial.new()
@@ -309,6 +315,115 @@ func _setup_shards() -> void:
 	_satellites.surface_end()
 
 
+# Faceted paint bands, built once. Profile points are (local Z, radius).
+# Inset panel ends expose strips of the underlying material between plates.
+func _band(mesh: ImmediateMesh, p: Vector2, q: Vector2, paint: Color,
+		heat := 0.0, inset := 0.0) -> void:
+	for i in 10:
+		var left := Vector3.RIGHT.rotated(Vector3.BACK, TAU * i / 10.0)
+		var right := Vector3.RIGHT.rotated(Vector3.BACK, TAU * (i + 1) / 10.0)
+		var u := left.lerp(right, inset)
+		var v := right.lerp(left, inset)
+		var a := u * p.y + Vector3.BACK * p.x
+		var b := v * p.y + Vector3.BACK * p.x
+		var c := v * q.y + Vector3.BACK * q.x
+		var d := u * q.y + Vector3.BACK * q.x
+		mesh.surface_set_normal((c - a).cross(d - b).normalized())
+		mesh.surface_set_color(paint.darkened(0.38) if inset > 0.0 and i % 3 == 0 else paint)
+		mesh.surface_set_uv(Vector2(heat, 0.0))
+		if q.y > 0.0:
+			mesh.surface_add_vertex(a)
+			mesh.surface_add_vertex(d)
+			mesh.surface_add_vertex(c)
+		if p.y > 0.0:
+			mesh.surface_add_vertex(a)
+			mesh.surface_add_vertex(c)
+			mesh.surface_add_vertex(b)
+
+
+func _setup_metal() -> void:
+	var mat := ShaderMaterial.new()
+	mat.shader = Shader.new()
+	mat.shader.code = """
+		shader_type spatial;
+		instance uniform float spin = 0.0;
+		void vertex() {
+			float a = TIME * spin;
+			mat2 roll = mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a)));
+			VERTEX.xy = roll * VERTEX.xy;
+			NORMAL.xy = roll * NORMAL.xy;
+		}
+		void fragment() {
+			ALBEDO = COLOR.rgb;
+			METALLIC = 0.63;
+			ROUGHNESS = 0.34;
+			EMISSION = COLOR.rgb * 0.42 + vec3(3.8, 0.88, 0.055) * UV.x;
+		}
+	"""
+	var steel := Color(0.39, 0.44, 0.46)
+	var iron := Color(0.095, 0.11, 0.135)
+	var orange := Color(1.0, 0.29, 0.027)
+	var ivory := Color(0.85, 0.79, 0.61)
+	_comet.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
+	_band(_comet, Vector2(-0.325, 0.0), Vector2(-0.325, 0.038), steel)
+	_band(_comet, Vector2(-0.325, 0.038), Vector2(-0.18, 0.088), orange)
+	_band(_comet, Vector2(-0.18, 0.088), Vector2(-0.15, 0.091), iron)
+	_band(_comet, Vector2(-0.15, 0.091), Vector2(-0.115, 0.091), ivory)
+	_band(_comet, Vector2(-0.115, 0.091), Vector2(0.22, 0.091), iron)
+	_band(_comet, Vector2(-0.11, 0.094), Vector2(0.13, 0.098), steel, 0.0, 0.09)
+	_band(_comet, Vector2(0.13, 0.098), Vector2(0.21, 0.114), orange, 0.0, 0.09)
+	_band(_comet, Vector2(0.21, 0.114), Vector2(0.23, 0.091), steel, 0.0, 0.09)
+	_band(_comet, Vector2(0.22, 0.091), Vector2(0.29, 0.075), iron)
+	_band(_comet, Vector2(0.29, 0.075), Vector2(0.325, 0.082), steel)
+	_band(_comet, Vector2(0.325, 0.082), Vector2(0.325, 0.055), iron)
+	_band(_comet, Vector2(0.325, 0.055), Vector2(0.325, 0.0), ivory, 1.0)
+	_comet.surface_end()
+
+	_flak.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
+	_band(_flak, Vector2(-0.18, 0.0), Vector2(-0.18, 0.083), iron)
+	_band(_flak, Vector2(-0.18, 0.083), Vector2(-0.1, 0.15), steel)
+	_band(_flak, Vector2(-0.1, 0.15), Vector2(0.105, 0.15), orange, 0.92)
+	_band(_flak, Vector2(-0.1, 0.15), Vector2(-0.064, 0.169), orange, 0.0, 0.055)
+	_band(_flak, Vector2(-0.064, 0.169), Vector2(0.073, 0.169), orange, 0.0, 0.055)
+	_band(_flak, Vector2(0.073, 0.169), Vector2(0.105, 0.15), iron, 0.0, 0.055)
+	_band(_flak, Vector2(0.105, 0.15), Vector2(0.17, 0.064), orange, 0.87)
+	_band(_flak, Vector2(0.106, 0.151), Vector2(0.174, 0.064), orange, 0.0, 0.07)
+	_band(_flak, Vector2(0.174, 0.064), Vector2(0.174, 0.0), steel)
+	_flak.surface_end()
+
+
+func _setup_splinter() -> void:
+	var mat := ShaderMaterial.new()
+	mat.shader = Shader.new()
+	mat.shader.code = """
+		shader_type spatial;
+		render_mode unshaded, cull_disabled;
+		instance uniform float tumble = 0.0;
+		void vertex() {
+			float a = TIME * (18.0 + tumble) + tumble;
+			float b = TIME * 12.0 - tumble;
+			VERTEX.yz = mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a))) * VERTEX.yz;
+			VERTEX.xy = mat2(vec2(cos(b), sin(b)), vec2(-sin(b), cos(b))) * VERTEX.xy;
+		}
+		void fragment() {
+			ALBEDO = COLOR.rgb * vec3(3.3, 1.7, 0.84);
+		}
+	"""
+	var rim: Array[Vector3] = [Vector3(-0.021, 0.0, -0.127), Vector3(0.058, 0.0, -0.027),
+		Vector3(0.022, 0.005, -0.008), Vector3(0.045, -0.008, 0.086),
+		Vector3(-0.022, 0.0, 0.055), Vector3(-0.06, 0.0, 0.078), Vector3(-0.036, 0.0, -0.018)]
+	_splinter.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
+	for i in rim.size():
+		for side in [-1.0, 1.0]:
+			_splinter.surface_set_color(Color(0.19, 0.075, 0.032) if i % 2 == 0 else FIRE)
+			_splinter.surface_add_vertex(Vector3(0.0, 0.034 * side, 0.0))
+			_splinter.surface_set_color(Color(1.0, 0.47, 0.035))
+			_splinter.surface_add_vertex(rim[i])
+			_splinter.surface_set_color(Color(1.0, 0.92, 0.6))
+			_splinter.surface_add_vertex(rim[(i + 1) % rim.size()])
+	_splinter.surface_end()
+
+
 func _setup_wake() -> void:
 	_wake.top_radius = 0.0
 	_wake.bottom_radius = 1.0
@@ -325,24 +440,32 @@ func _setup_wake() -> void:
 		varying float along;
 		varying float phase;
 		void vertex() {
-			// Map the cone's taper onto local +Z, behind the moving sphere.
+			// Local +Z points aft. Only the short, hot jet is attached to Comet.
 			along = VERTEX.y + 0.5;
 			phase = UV.x * 6.283185;
-			float flow = along * 13.0 - TIME * 17.0;
-			float strand = sin(phase * 5.0 + flow);
-			vec2 width = VERTEX.xz * (stellar ? 0.36 : 0.18);
-			width *= 1.0 + 0.29 * strand + 0.12 * sin(phase * 8.0 - TIME * 11.0);
-			width += vec2(cos(flow), sin(flow)) * along * (stellar ? 0.16 : 0.075);
-			VERTEX = vec3(width, along * (stellar ? 3.7 : 1.65));
+			if (stellar) {
+				float flow = along * 13.0 - TIME * 17.0;
+				float strand = sin(phase * 5.0 + flow);
+				vec2 width = VERTEX.xz * 0.36;
+				width *= 1.0 + 0.29 * strand + 0.12 * sin(phase * 8.0 - TIME * 11.0);
+				width += vec2(cos(flow), sin(flow)) * along * 0.16;
+				VERTEX = vec3(width, along * 3.7);
+			} else {
+				float jitter = 0.061 * sin(TIME * 93.0) + 0.035 * cos(TIME * 157.0);
+				vec2 drift = vec2(sin(TIME * 71.0), cos(TIME * 109.0)) * along * 0.016;
+				VERTEX = vec3(VERTEX.xz * 0.056 + drift, along * (0.43 + jitter));
+			}
 		}
 		void fragment() {
-			float coil = sin(phase * 5.0 + along * 13.0 - TIME * 17.0);
-			float surge = smoothstep(0.25, 0.95, coil);
-			vec3 base = stellar ? vec3(0.008, 0.34, 1.35) : vec3(1.6, 0.032, 0.002);
-			vec3 hot = stellar ? vec3(0.29, 1.65, 2.0) : vec3(2.0, 0.87, 0.065);
-			ALBEDO = mix(base, hot, surge);
-			// Fade the wake where it passes the camera on launch.
-			ALPHA = (1.0 - along) * (0.28 + 0.53 * surge) * smoothstep(0.4, 1.6, -VERTEX.z);
+			if (stellar) {
+				float coil = sin(phase * 5.0 + along * 13.0 - TIME * 17.0);
+				float surge = smoothstep(0.25, 0.95, coil);
+				ALBEDO = mix(vec3(0.008, 0.34, 1.35), vec3(0.29, 1.65, 2.0), surge);
+				ALPHA = (1.0 - along) * (0.28 + 0.53 * surge) * smoothstep(0.4, 1.6, -VERTEX.z);
+			} else {
+				ALBEDO = mix(vec3(4.5, 2.2, 0.56), vec3(2.7, 0.31, 0.008), smoothstep(0.0, 0.65, along));
+				ALPHA = (1.0 - along) * smoothstep(0.15, 0.5, -VERTEX.z);
+			}
 		}
 	"""
 	_wake.material = mat
@@ -382,7 +505,7 @@ func _setup_corona() -> void:
 			} else {
 				ALBEDO = kind == 1 ? vec3(0.69, 0.035, 1.7) : vec3(0.23, 1.5, 0.015);
 				if (kind == 3) { ALBEDO = vec3(0.01, 1.18, 1.65); }
-				if (kind == 4 || kind == 7) { ALBEDO = vec3(2.0, 0.13, 0.008); }
+				if (kind == 4) { ALBEDO = vec3(2.0, 0.13, 0.008); }
 				if (kind == 8) { ALBEDO = vec3(0.055, 1.56, 2.5); }
 				ALPHA = glow * (0.76 + 0.12 * sin(TIME * 13.0));
 			}
@@ -392,6 +515,76 @@ func _setup_corona() -> void:
 
 func _axes(direction: Vector3) -> Basis:
 	return Basis.looking_at(direction, Vector3.RIGHT if absf(direction.y) > 0.99 else Vector3.UP)
+
+
+func scatter_line(start: Vector3, end: Vector3) -> void:
+	var distance := start.distance_to(end)
+	if distance < 0.12:
+		return
+	var dir := (end - start) / distance
+	var length := minf(distance * 0.17, _rng.randf_range(0.36, 1.26))
+	var offset := distance * _rng.randf_range(0.12, 0.58)
+	var travel := minf(distance - offset - length, 4.5)
+	var life := _rng.randf_range(0.043, 0.068)
+	var dash := _traces.emit(start + dir * (offset + length * 0.5), Color(1.0, 0.82, 0.55, 0.24),
+		life, Vector3(0.016, 0.016, length), Vector3(0.006, 0.006, length * 0.5), _axes(dir))
+	dash.velocity = dir * (travel / life)
+
+
+func shard_streak(start: Vector3, end: Vector3, hot: float) -> void:
+	var distance := start.distance_to(end)
+	if distance < 0.001:
+		return
+	var dir := (end - start) / distance
+	var length := minf(distance, 0.78)
+	var heat := clampf(hot, 0.0, 1.0)
+	var width := 0.026 + 0.024 * heat
+	var tint := Color(1.0, 0.32, 0.055, 0.68).lerp(Color(1.0, 0.92, 0.55), heat)
+	_traces.emit(end - dir * (length * 0.5), tint, 0.076, Vector3(width, width, length),
+		Vector3(0.008, 0.008, length), _axes(dir))
+
+
+func fleck(at: Vector3, normal: Vector3, heavy: bool) -> void:
+	var n := normal.normalized() if not normal.is_zero_approx() else Vector3.UP
+	var frame := _axes(n).rotated(n, _rng.randf() * TAU)
+	if not normal.is_zero_approx():
+		var size := Vector3(0.086, 0.041, 0.003) * (1.65 if heavy else 1.0)
+		_chips.emit(at + n * 0.004, Color(0.042, 0.029, 0.02, 0.88),
+			_rng.randf_range(1.3, 2.4), size, size, frame)
+	var origin := at + n * 0.026
+	_impact_spray(origin, frame, 10 if heavy else 5, 3 if heavy else 1, 1.35 if heavy else 1.0)
+
+
+func blast_sparks(at: Vector3, normal: Vector3) -> void:
+	var frame := Basis.IDENTITY if normal.is_zero_approx() else _axes(normal.normalized())
+	_impact_spray(at - frame.z * 0.045, frame, 46, 14, 2.65, normal.is_zero_approx())
+
+
+# The local -Z axis is the contact normal. Airbursts use the full sphere.
+func _impact_spray(at: Vector3, frame: Basis, sparks: int, chips: int, power: float,
+		airburst := false) -> void:
+	var duration := sqrt(power)
+	for i in sparks + chips:
+		var angle := _rng.randf() * TAU
+		var lift := _rng.randf_range(-1.0 if airburst else 0.09, 1.0)
+		var radial := sqrt(1.0 - lift * lift)
+		var dir := frame * Vector3(cos(angle) * radial, sin(angle) * radial, -lift)
+		if i < sparks:
+			var tint := Color(1.0, 0.38, 0.043).lerp(Color(1.0, 0.96, 0.69), _rng.randf())
+			var width := _rng.randf_range(0.011, 0.024)
+			var spark := _streaks.emit(at, tint, _rng.randf_range(0.07, 0.19) * duration,
+				Vector3(width, width, _rng.randf_range(0.065, 0.22) * power),
+				Vector3(0.003, 0.003, 0.018), _axes(dir))
+			spark.velocity = dir * _rng.randf_range(3.2, 9.6) * power
+			spark.gravity = 17.0
+		else:
+			var size := Vector3(0.027, 0.052, 0.014) * _rng.randf_range(0.55, 1.3) * power
+			var tint := Color(0.12, 0.105, 0.092).lerp(Color(0.72, 0.51, 0.31), _rng.randf())
+			var chip := _chips.emit(at, tint, _rng.randf_range(0.19, 0.41) * duration,
+				size, size * 0.48, _axes(dir))
+			chip.velocity = dir * _rng.randf_range(1.4, 4.3) * power
+			chip.gravity = 14.0
+			chip.spin = _rng.randf_range(-25.0, 25.0)
 
 
 func _line(a: Vector3, b: Vector3, width: float, tint: Color, life: float) -> void:
@@ -555,10 +748,24 @@ func _visual(mesh: Mesh) -> MeshInstance3D:
 
 
 func make_missile(style: int) -> Node3D:
+	if style == 7:
+		var comet := _visual(_comet)
+		var jet := _visual(_wake)
+		jet.position.z = 0.325
+		comet.add_child(jet)
+		add_child(comet)
+		return comet
 	if style == 9:
-		var fragment := _visual(_gold)
+		var fragment := _visual(_splinter)
+		fragment.set_instance_shader_parameter(&"tumble", _rng.randf_range(0.0, TAU))
+		fragment.extra_cull_margin = 0.14
 		add_child(fragment)
 		return fragment
+	if style == 10:
+		var core := _visual(_flak)
+		core.set_instance_shader_parameter(&"spin", 11.0)
+		add_child(core)
+		return core
 	if style < 1 or style > 8:
 		return orb()
 	var missile := _visual(_quad)
@@ -569,23 +776,21 @@ func make_missile(style: int) -> Node3D:
 	match style:
 		1:
 			missile.add_child(_visual(_thorn))
-		2, 4, 7, 8:
+		2, 4, 8:
 			var shell := _visual(_ball)
 			shell.set_instance_shader_parameter(&"kind", style)
 			shell.extra_cull_margin = 1.7 if style == 4 else 0.2
 			missile.add_child(shell)
 		3:
 			missile.add_child(_visual(_blade))
-	if style == 7 or style == 8:
-		var trail := _visual(_wake)
-		trail.set_instance_shader_parameter(&"stellar", style == 8)
-		trail.extra_cull_margin = 3.0 if style == 8 else 0.8
-		missile.add_child(trail)
 	if style == 8:
+		var trail := _visual(_wake)
+		trail.set_instance_shader_parameter(&"stellar", true)
+		trail.extra_cull_margin = 3.0
+		missile.add_child(trail)
 		var shards := _visual(_satellites)
 		shards.extra_cull_margin = 0.65
 		missile.add_child(shards)
-		missile.add_child(StarLight.new())
 	add_child(missile)
 	return missile
 

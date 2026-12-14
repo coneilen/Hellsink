@@ -24,6 +24,11 @@ var _bob: float = 0.0
 var _land: float = 0.0
 var _sway := Vector2.ZERO
 var _flash := 0.0
+var _impact := 0.0
+var _shock_time := 0.0
+var _lift := 0.0
+var _flash_decay := 14.0
+var _slot := 0
 var _breath := 0.0
 var _recover := 0.0
 var _survivor := preload("res://player/survivor.gd").new()
@@ -78,6 +83,7 @@ func pulse_origin() -> Vector3:
 
 
 func equip(index: int, tint: Color) -> void:
+	_slot = index
 	_survivor.equip(index, tint)
 	_spill.light_color = tint
 
@@ -85,6 +91,10 @@ func equip(index: int, tint: Color) -> void:
 func module_pose(lowering: float, charge: float) -> void:
 	_survivor.lowering = lowering
 	_survivor.charge = charge
+
+
+func module_state(stored: float, alternate: float) -> void:
+	_survivor.gear.state(stored, alternate)
 
 
 func view_visible(enabled: bool) -> void:
@@ -196,19 +206,41 @@ func _process(delta: float) -> void:
 	var height := EYE_HEIGHT + lift * 0.018 - _land + sin(_breath) * 0.004
 	camera.position = Vector3(side * 0.016, height, -0.055 * smoothstep(0.55, 1.5, -camera.rotation.x))
 	camera.rotation.z = lerpf(camera.rotation.z, -local_speed.x * 0.0034 - side * 0.004, follow)
-	camera.fov = lerpf(camera.fov, 76.0 + dash * 10.0, follow)
+	_shock_time += delta
+	camera.v_offset = _lift * 0.022 + _impact * 0.018 * sin(_shock_time * 74.0)
+	camera.h_offset = _impact * 0.012 * sin(_shock_time * 57.0)
+	camera.fov = lerpf(camera.fov, 76.0 + dash * 10.0 + 2.3 * _lift + 1.9 * _impact, follow)
+	_lift *= exp(-14.0 * delta)
+	_impact *= exp(-8.0 * delta)
 	_body.pose(delta, _stride, local_speed, is_on_floor(), dash, camera.rotation.x, _land)
 	_survivor.pose(delta, _stride, _bob, local_speed, _sway, dash, _land, camera.rotation.x, dread, _flash)
 	_beam.rotation = Vector3(-0.09 + lift * 0.018, 0.022 + side * 0.013, 0.0)
-	_spill.light_energy = 4.8 * _flash * _flash
+	_spill.light_energy = 2.75 * _flash * _flash
 	_land *= exp(-13.0 * delta)
 	_sway *= exp(-13.0 * delta)
-	_flash *= exp(-8.5 * delta)
+	_flash *= exp(-_flash_decay * delta)
+
+
+func shock(at: Vector3, magnitude: float) -> void:
+	var intensity := magnitude * (1.0 - smoothstep(0.0, 17.0, at.distance_to(global_position)))
+	_impact = maxf(_impact, intensity)
+
+
+func discharge(index: int, alt: bool) -> void:
+	const LIGHT := [0.37, 1.0, 0.56, 0.75, 0.26, 0.20, 0.97, 0.27, 1.0, 0.91]
+	const WEIGHT := [0.13, 1.35, 0.15, 0.43, 0.03, 0.0, 0.87, 0.06, 1.16, 0.65]
+	const FADE := [19.0, 18.0, 9.0, 7.0, 8.0, 6.0, 16.0, 9.0, 11.0, 6.0]
+	_flash = maxf(_flash, LIGHT[index])
+	_flash_decay = FADE[index]
+	_lift = maxf(_lift, float(WEIGHT[index]) * (1.27 if alt else 1.0))
+	if index == 0 and alt:
+		_lift = 0.96
+		_flash = 1.0
+	_survivor.release(alt)
 
 
 func pulse(strong: bool) -> void:
-	_flash = 1.0 if strong else maxf(_flash, 0.48)
-	_survivor.release(strong)
+	discharge(_slot, strong)
 
 
 func reach() -> void:

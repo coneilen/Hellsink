@@ -178,6 +178,7 @@ func _process(_dt: float) -> void:
 		"primary_ready": loadout.primary_ready(), "alt_ready": loadout.alt_ready(), "switch_left": loadout.switch_left,
 		"boss_hp": run.boss_health(), "boss_phase": run.boss_phase, "scan_left": loadout.scan_left,
 		"shield_left": loadout.shield_left, "guiding": run.fields.guiding(), "contacts": contacts, "special": loadout.hint(),
+		"kick": loadout.kick, "stored": loadout.stored(), "locked": loadout.locked,
 		"objective": run.objective, "prompt": run.prompt, "toast": run.toast if run.toast_left > 0 else "",
 		"hurt": run.hurt, "hit": run.hit, "kills": run.kills, "total": run.total, "secrets": run.secrets,
 		"time": run.elapsed, "fps": Engine.get_frames_per_second() if show_fps else 0,

@@ -7,6 +7,8 @@ const Laboratory = preload("res://world/laboratory.gd")
 const Collapse = preload("res://world/collapse.gd")
 const Abyss = preload("res://world/abyss.gd")
 const Seal = preload("res://world/seal.gd")
+const Combustion = preload("res://world/combustion.gd")
+const Plume = preload("res://world/plume.gd")
 const Sanctum = preload("res://world/sanctum.gd")
 const Props = preload("res://world/props.gd")
 const Infestation = preload("res://world/infestation.gd")
@@ -33,6 +35,8 @@ var _player_z := 4.4
 var _title := false
 var _haze := 0.0
 var beacons: Array[OmniLight3D] = []
+var _fires: Array[Node3D] = []
+var _vents: Array[Node3D] = []
 
 func _ready() -> void:
 	_setup_atmosphere()
@@ -56,6 +60,7 @@ func _ready() -> void:
 	_ground_fog(rooms[3], Vector3(-4, 0.1, -64), Vector3(10, 1.7, 14))
 	_ground_fog(rooms[4], Vector3(0, 0.4, -97), Vector3(8, 3, 11))
 	_ground_fog(rooms[6], Vector3(0, 0.1, -46), Vector3(22, 2.5, 28))
+	_atmospherics()
 	_build_solids()
 	_build_exit()
 	for i in GATES.size():
@@ -87,6 +92,44 @@ func _ready() -> void:
 	for at in [Vector3(-2, 0, 5.2), Vector3(9.5, 0, -28.5), OFFSET+Vector3(-6, 0, -52.8)]:
 		place(at, "secret")
 	show_rooms(false)
+
+func _plume(zone: int, at: Vector3, mode: int, draft: Vector3, height: float) -> void:
+	var vapor := Plume.new()
+	vapor.position = at
+	rooms[zone].add_child(vapor)
+	vapor.build(mode, draft.normalized(), height, absi(hash(at)) % 200000)
+	if mode == 0: _vents.append(vapor)
+
+func _fire(zone: int, at: Vector3, size: float) -> void:
+	var fire := Combustion.new()
+	fire.position = at
+	rooms[zone].add_child(fire)
+	fire.build(size, 784 + _fires.size() * 301)
+	_fires.append(fire)
+	_plume(zone, at + Vector3.UP * size * 0.54, 1, Vector3(-0.15, 1, 0.08), size * 2.15)
+
+func _atmospherics() -> void:
+	# Room-local anchors keep distant particle systems behind the same portals as their geometry.
+	_plume(0, Vector3(-2.53, 0.38, -1.3), 0, Vector3(1, 0.15, 0.27), 1.68)
+	_fire(0, Vector3(2.23, 0.03, -4.38), 0.73)
+	_fire(1, Vector3(-5.6, 0.03, -12.8), 1.28)
+	_fire(1, Vector3(6.7, 0.03, -23.6), 0.85)
+	_plume(1, Vector3(3.8, 0.08, -20.1), 0, Vector3(0.12, 1, -0.1), 3.2)
+	_plume(1, Vector3(-1.85, 4.1, -18), 1, Vector3(-0.38, 1, 0.08), 4.0)
+	_vents.append(rooms[2].vent)
+	_plume(3, Vector3(-3.14, 0.32, -60.6), 2, Vector3(1, 0.2, 0.2), 2.35)
+	_plume(3, Vector3(5.35, 0.55, -66.6), 0, Vector3(-1, -0.14, 0.25), 1.8)
+	_fire(4, Vector3(-1.35, 0.04, -82.51), 1.26)
+	_fire(4, Vector3(1.54, 0.05, -93.4), 1.11)
+	_plume(4, Vector3(3.58, 2.4, -90.65), 0, Vector3(-1, -0.45, -0.4), 2.36)
+	for s: float in [-1.0, 1.0]:
+		_plume(5, Vector3(s * 3.8, -7.8, -129 + s * 6), 1, Vector3(0.24 * s, 1, 0.08), 7.3)
+		_fire(6, Vector3(s * 5.75, 0.06, -49.61), 1.74)
+		_fire(6, Vector3(s * 3.53, 0.03, -60.55), 2.05)
+
+func connect_ambience(audio: Node) -> void:
+	for fire in _fires: audio.ambient("fire_loop", fire)
+	for vent in _vents: audio.ambient("steam_loop", vent)
 
 func show_rooms(title: bool) -> void:
 	_title = title

@@ -16,6 +16,9 @@ var gear := Gear.new()
 var _device_light := OmniLight3D.new()
 var _time := 0.0
 var _mass := 1.0
+var _slot := 0
+var _action := 0.0
+var _cycle_pose := 0.0
 var _rest: Dictionary[StringName, Vector3] = {}
 var _joint: Dictionary[StringName, int] = {}
 var _lag := Vector2.ZERO
@@ -73,6 +76,9 @@ func _ready() -> void:
 	add_child(_device_light)
 
 func equip(index: int, tint: Color) -> void:
+	_slot = index
+	_action = 0.0
+	_recovery = 0.0
 	gear.select(index)
 	_device_light.light_color = tint
 	_mass = [0.8, 1.23, 0.98, 1.4, 0.92, 0.72, 1.28, 0.85, 1.32, 1.65][index]
@@ -83,7 +89,11 @@ func origin() -> Vector3:
 func release(strong: bool) -> void:
 	_strong = strong
 	_recovery = 1.0
-	_swing_velocity += Vector3(0.82, -0.16, 0.22) * (2.35 if strong else 1.0)
+	const IMPULSE := [0.55, 4.9, 0.83, 1.74, 0.19, 0.12, 3.4, 0.4, 3.75, 2.32]
+	_action = float(IMPULSE[_slot]) * (1.25 if strong else 1.0)
+	if _slot == 0 and strong: _action = 3.0
+	if _slot == 4 and strong: _action = 1.84
+	_swing_velocity += Vector3(1, -0.11, 0.16) * _action
 
 func reach() -> void:
 	_reach = 1.0
@@ -104,12 +114,19 @@ func pose(dt: float, stride: float, walk: float, velocity: Vector3, mouse: Vecto
 	_load = lerpf(_load, walk, 1.0 - exp(-5.4 * dt))
 	_draw = maxf(0.0, _draw - dt * 1.65)
 	_reach = maxf(0.0, _reach - dt * 1.9)
-	_recovery = maxf(0.0, _recovery - dt * (1.7 if _strong else 4.6))
+	const RECOVER := [8.0, 1.48, 3.5, 1.5, 9.0, 1.35, 1.83, 3.1, 1.52, 0.93]
+	_recovery = maxf(0.0, _recovery - dt * float(RECOVER[_slot]) * (0.82 if _strong else 1.0))
 	_flinch *= exp(-7.5 * dt)
 	var lift := sin(_breath) * (0.005 + _tension * 0.003)
 	var weight := cos(stride - 0.27) * walk
 	var step := sin(2.0 * stride - 0.5) * walk
-	var recoil := sin(_recovery * PI) * _recovery * (1.7 if _strong else 0.72)
+	var phase := 1.0 - _recovery
+	var recoil := _action * 0.38 * smoothstep(0.0,0.075,phase) * exp(-6.5*phase)
+	_cycle_pose = 0.0
+	if _slot == 1:
+		_cycle_pose = smoothstep(0.28,0.50,phase) * (1.0 - smoothstep(0.53,0.78,phase))
+	elif _slot == 6:
+		_cycle_pose = 0.48 * sin(phase * PI) * (1.0 - phase)
 	var release_grip := sin(_reach * PI)
 	var settle := sin(_recovery * PI) * (1.0 - _recovery)
 	var lower := dash * 0.82 + _draw * _draw + 0.62 * release_grip
@@ -127,6 +144,16 @@ func pose(dt: float, stride: float, walk: float, velocity: Vector3, mouse: Vecto
 	_swing = target + (displacement + temp) * decay
 	var down := smoothstep(0.73, 1.52, -look)
 	var angles := _swing + Vector3(_lag.y * 1.7 + lift - 0.065 - 0.12 * down, -0.087, -0.025)
+	angles.x += recoil * 0.12 - 0.085 * _cycle_pose
+	angles.z -= 0.18 * _cycle_pose
+	match _slot:
+		2: angles.z += 0.026 * sin(_time * 34.0) * flash
+		3: angles.z += 0.17 * sin(phase * PI)
+		4: angles.y += 0.012 * flash * sin(_time * 12.0)
+		5: angles.z += 0.26 * sin(phase * PI)
+		7: angles.x -= 0.12 * sin(phase * PI)
+		8: angles.z += 0.082 * sin(phase * PI)
+		9: angles.x -= 0.125 * sin(phase * PI)
 	angles += Vector3(-0.46, 0.055, -0.25) * lowering
 	var offset := Vector3(-weight * 0.018 - _lag.x * 0.78 + 0.047 * lower,
 		lift - _load * 0.014 - 0.011 * step - 0.52 * landing - lower * 0.077 - 0.04 * _flinch,
@@ -139,7 +166,7 @@ func pose(dt: float, stride: float, walk: float, velocity: Vector3, mouse: Vecto
 	_set_joint(&"carry", angles, offset)
 	var flex := 0.029 * sin(_breath + 0.5) + 0.052 * recoil
 	var regrip := release_grip * 0.7 + settle * 0.38
-	var slip := Vector3(-0.072, 0.04, -0.115) * release_grip
+	var slip := Vector3(-0.072, 0.04, -0.115) * release_grip + Vector3(0.027, -0.004, 0.09) * _cycle_pose
 	_set_joint(&"left", Vector3(-flex - regrip * 0.25, -0.18 * release_grip, -0.11 * regrip), slip)
 	_set_joint(&"right", Vector3(0.017 * step, -flex * 0.25, -flex * 0.32))
 	_set_joint(&"fore_l", -0.52 * angles + Vector3(-0.13 * regrip, 0, -0.035 * weight), slip)

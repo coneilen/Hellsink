@@ -25,6 +25,7 @@ var _grain := NoiseTexture2D.new()
 var _flash: OmniLight3D
 var _sparks: MultiMesh
 var _clock := 0.0
+var vent := preload("res://world/plume.gd").new()
 
 
 func build(solid: Callable) -> void:
@@ -492,46 +493,9 @@ func _services() -> void:
 
 
 func _steam(at: Vector3) -> void:
-	# Camera-facing wisps keep the jet visible even with volumetric fog disabled.
-	var vapor := ShaderMaterial.new()
-	vapor.shader = Shader.new()
-	vapor.shader.code = """
-shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never;
-uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
-varying float age;
-varying float seed;
-void vertex() {
-	seed = float(INSTANCE_ID)/19.0;
-	age = fract(TIME*0.59+seed);
-	float gust = 0.75+0.25*sin(2.2*TIME-2.0*age);
-	vec3 drift = vec3(gust*age*(2.1-age),age*age*0.78,age*0.17*sin(seed*51.0+age*5.0));
-	float radius = 0.104+age*0.96;
-	vec3 world = MODEL_MATRIX[3].xyz+drift+mat3(INV_VIEW_MATRIX)*VERTEX*radius;
-	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world,1.0);
-}
-void fragment() {
-	vec2 p = UV*2.0-1.0;
-	float billow = texture(grain,UV*0.21+vec2(seed*6.0,age*0.18)).r;
-	float shape = 1.0-smoothstep(0.08,0.97,length(p)+0.57*(billow-0.5));
-	ALBEDO = vec3(0.41,0.5,0.48);
-	ALPHA = 0.19*shape*smoothstep(0.0,0.065,age)*(1.0-smoothstep(0.23,1.0,age));
-}
-"""
-	vapor.set_shader_parameter("grain", _grain)
-	var mist := MultiMesh.new()
-	mist.transform_format = MultiMesh.TRANSFORM_3D
-	mist.mesh = QuadMesh.new()
-	mist.instance_count = 19
-	for i in mist.instance_count:
-		mist.set_instance_transform(i, Transform3D.IDENTITY)
-	mist.custom_aabb = AABB(Vector3(-0.2,-0.6,-0.8),Vector3(2,2,1.6))
-	var plume := MultiMeshInstance3D.new()
-	plume.position = at
-	plume.multimesh = mist
-	plume.material_override = vapor
-	plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(plume)
+	vent.position = at
+	add_child(vent)
+	vent.build(0, Vector3(1, 0.06, 0.12).normalized(), 1.85, 315)
 
 
 func _fault() -> void:

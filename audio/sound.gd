@@ -6,15 +6,24 @@ const BED_RATE := 3000 # Descent layers stay below the monitor's 800 Hz chirp.
 const BOSS_STEP := 800 # Frames per sixteenth at 112.5 BPM, DRONE_RATE.
 const FLAT_VOICES := 12
 const WORLD_VOICES := 20
+const FLIGHT_VOICES := 4
+const AMBIENT_VOICES := 16
 
 class CueSample:
 	var stream: AudioStreamWAV
 	var db: float
 	var variation: float
+	var limit: int
+
+class SourceVoice extends AudioStreamPlayer3D:
+	var source: Node3D
 
 var _sounds: Dictionary[String, CueSample] = {}
 var _flat: Array[AudioStreamPlayer] = []
 var _world: Array[AudioStreamPlayer3D] = []
+var _flights: Array[SourceVoice] = []
+var _emitters: Array[SourceVoice] = []
+var _mix_bus: StringName
 var _rng := RandomNumberGenerator.new()
 var _room: AudioStreamPlayer
 var _draft: AudioStreamPlayer
@@ -38,7 +47,7 @@ var _target_depth := 0.0
 
 
 func _ready() -> void:
-	if AudioServer.get_driver_name() == "Dummy":
+	if AudioServer.get_driver_name() == "Dummy" and Engine.get_write_movie_path().is_empty():
 		set_process(false)
 		return
 	_rng.seed = 0x5A17
@@ -68,6 +77,13 @@ func _ready() -> void:
 	_build_aliens()
 	_build_boss()
 	_build_loadout()
+	_build_impacts()
+	_build_environment()
+	for i in FLIGHT_VOICES:
+		_flights.append(_source_voice(6.0, 42.0))
+	for i in AMBIENT_VOICES:
+		_emitters.append(_source_voice(3.5, 18.0))
+	_limit_mix()
 	_rng.randomize()
 	_silence = _rng.randf_range(6.5, 13.0)
 	_mix_score()
@@ -88,15 +104,49 @@ func set_boss_phase(phase: int) -> void:
 	_boss_phase = clampi(phase, 0, 3)
 
 
+# Soft saturation protects each sample. Catch peaks from simultaneous
+# impacts on a private bus, leaving the project's Master effects alone.
+func _limit_mix() -> void:
+	_mix_bus = StringName("Hellsink_%d" % get_instance_id())
+	var index := AudioServer.bus_count
+	AudioServer.add_bus()
+	AudioServer.set_bus_name(index, _mix_bus)
+	var limiter := AudioEffectHardLimiter.new()
+	limiter.ceiling_db = -1.0
+	AudioServer.add_bus_effect(index, limiter)
+	for voice in get_children():
+		if voice is AudioStreamPlayer or voice is AudioStreamPlayer3D:
+			voice.bus = _mix_bus
+
+
+func _release_mix() -> void:
+	if _mix_bus.is_empty():
+		return
+	var index := AudioServer.get_bus_index(_mix_bus)
+	if index > 0:
+		AudioServer.remove_bus(index)
+	_mix_bus = &""
+
+
+func _exit_tree() -> void:
+	_release_mix()
+
+
 func shutdown() -> void:
 	set_process(false)
+	_sounds.clear()
 	for voice in get_children():
+		if voice is SourceVoice:
+			voice.source = null
 		if voice is AudioStreamPlayer or voice is AudioStreamPlayer3D:
 			voice.stop()
 			voice.stream = null
+	_release_mix()
 
 
 func _process(delta: float) -> void:
+	_update_sources(_flights, false)
+	_update_sources(_emitters, true)
 	if _heat != _target or _depth != _target_depth or _boss_mix != _boss_phase:
 		_heat = move_toward(_heat, _target, delta * (1.35 if _target > _heat else 0.23))
 		_depth = move_toward(_depth, _target_depth, delta * 24.0)
@@ -147,31 +197,120 @@ func _layer(stream: AudioStreamWAV) -> AudioStreamPlayer:
 
 func cue(id: String, at: Vector3 = Vector3.INF) -> void:
 	var sound: CueSample = _sounds.get(id)
-	if sound == null:
+	if sound == null or sound.stream.loop_mode != AudioStreamWAV.LOOP_DISABLED or id == "flyby":
 		return
 	var pitch := 1.0 + _rng.randf_range(-sound.variation, sound.variation)
 	if at == Vector3.INF:
-		var flat := _take(_flat) as AudioStreamPlayer
+		var flat := _take(_flat, sound) as AudioStreamPlayer
+		if flat == null:
+			return
 		flat.stream = sound.stream
 		flat.volume_db = sound.db
 		flat.pitch_scale = pitch
 		flat.play()
 	else:
-		var world := _take(_world) as AudioStreamPlayer3D
+		var world := _take(_world, sound) as AudioStreamPlayer3D
+		if world == null:
+			return
 		world.global_position = at
 		world.stream = sound.stream
 		world.volume_db = sound.db
+		# Reserve the same headroom at point blank as for a flat gear cue.
+		world.max_db = sound.db if sound.limit > 0 else 0.0
 		world.pitch_scale = pitch
 		world.play()
 
 
-# Finished one-shots become idle automatically. Only steal the oldest if full.
-func _take(pool: Array) -> Node:
-	var index := 0
+func _source_voice(unit: float, reach: float) -> SourceVoice:
+	var voice := SourceVoice.new()
+	voice.unit_size = unit
+	voice.max_distance = reach
+	add_child(voice)
+	return voice
+
+
+func _bind_source(voice: SourceVoice, source: Node3D, sound: CueSample) -> void:
+	voice.stop()
+	voice.source = source
+	voice.stream = sound.stream
+	voice.volume_db = sound.db
+	voice.max_db = sound.db
+	voice.pitch_scale = 1.0 + _rng.randf_range(-sound.variation, sound.variation)
+	voice.global_position = source.global_position
+
+
+func follow(id: String, source: Node3D) -> void:
+	var sound: CueSample = _sounds.get(id)
+	if sound == null or sound.stream.loop_mode != AudioStreamWAV.LOOP_DISABLED:
+		return
+	if not is_instance_valid(source) or not source.is_inside_tree() or source.is_queued_for_deletion():
+		return
+	for active in _flights:
+		if active.source == source and active.playing:
+			return
+	var voice := _take(_flights) as SourceVoice
+	_bind_source(voice, source, sound)
+	voice.play()
+
+
+func ambient(id: String, source: Node3D) -> void:
+	var sound: CueSample = _sounds.get(id)
+	if sound == null or sound.stream.loop_mode == AudioStreamWAV.LOOP_DISABLED:
+		return
+	if not is_instance_valid(source) or not source.is_inside_tree() or source.is_queued_for_deletion():
+		return
+	var free_voice: SourceVoice
+	for voice in _emitters:
+		if voice.source == source:
+			if voice.stream != sound.stream:
+				_bind_source(voice, source, sound)
+			return
+		if not is_instance_valid(voice.source):
+			free_voice = voice
+	if free_voice != null:
+		_bind_source(free_voice, source, sound)
+
+
+# Hidden emitters keep their registration, but never a playing stream.
+# Flights are one-shots: stop at the end of the tail or the projectile's life.
+func _update_sources(pool: Array[SourceVoice], looping: bool) -> void:
+	for voice in pool:
+		if voice.stream == null:
+			continue
+		if not is_instance_valid(voice.source) or voice.source.is_queued_for_deletion() \
+				or not voice.source.is_inside_tree() or (not looping and not voice.playing):
+			voice.stop()
+			voice.stream = null
+			voice.source = null
+			continue
+		if looping and not voice.source.is_visible_in_tree():
+			if voice.playing:
+				voice.stop()
+			continue
+		voice.global_position = voice.source.global_position
+		if looping and not voice.playing:
+			voice.play(_rng.randf() * voice.stream.get_length())
+
+
+# Count overlapping repeats while looking for an idle slot. Drop excess
+# pings rather than interrupting a louder cue when the pool is full.
+func _take(pool: Array, sound: CueSample = null) -> Node:
+	var remaining := sound.limit if sound != null else 0
+	var index := -1
 	for i in pool.size():
 		if not pool[i].playing:
-			index = i
-			break
+			if index < 0:
+				index = i
+			if remaining == 0:
+				break
+		elif remaining > 0 and pool[i].stream == sound.stream:
+			remaining -= 1
+			if remaining == 0:
+				return null
+	if index < 0:
+		if remaining > 0 and sound.db <= -9.0:
+			return null
+		index = 0
 	var voice: Node = pool.pop_at(index)
 	pool.append(voice)
 	return voice
@@ -254,11 +393,13 @@ func _wav(left: PackedFloat32Array, loop_rate := 0,
 	return wav
 
 
-func _store(id: String, samples: PackedFloat32Array, db: float, variation := 0.0) -> void:
+func _store(id: String, samples: PackedFloat32Array, db: float, variation := 0.0,
+		limit := 0, loop_rate := 0) -> void:
 	var sound := CueSample.new()
-	sound.stream = _wav(samples)
+	sound.stream = _wav(samples, loop_rate)
 	sound.db = db
 	sound.variation = variation
+	sound.limit = limit
 	_sounds[id] = sound
 
 
@@ -372,63 +513,93 @@ func _build_gear() -> void:
 	_tone(s, 294.0, 0.33, 0.24, -206.0, 0.041, 0.048, 0.082)
 	_store("equip", s, -8.0, 0.026)
 
-	# Clear the next 115 ms pulse even at the lowest randomized pitch.
-	s = _buffer(0.106)
-	_tone(s, 87.0, 1.65, 0.102, 302.0, 0.009)
-	_tone(s, 238.0, 0.81, 0.078, 1460.0, 0.012)
-	_noise(s, 1.76, 0.039, 0.72)
-	_metal(s, 716.0, 0.18, 0.068, 0.012)
-	_store("vector", s, -7.5, 0.055)
+	# Vector: two ion sweeps cross, then clear the next 115 ms pulse.
+	s = _buffer(0.104)
+	_tone(s, 109.0, 1.46, 0.098, 276.0, 0.008)
+	_tone(s, 366.0, 0.81, 0.084, 2110.0, 0.007)
+	_tone(s, 732.0, 0.36, 0.072, -564.0, 0.016, 0.007)
+	_noise(s, 1.32, 0.027, 0.68)
+	_store("vector", s, -8.5, 0.044, 2)
 
-	# Three rays split from a common pitch over a single low strike.
-	s = _buffer(0.62)
-	_tone(s, 65.0, 1.68, 0.26, 405.0, 0.018)
-	_noise(s, 1.91, 0.104, 0.83)
-	for hz: float in [293.3, 440.0, 698.0]:
-		_tone(s, hz, 0.46, 0.39, 1180.0 - hz, 0.041, 0.006)
-	_reflect(s, 0.087, 0.32)
-	_store("prism", s, -6.5, 0.028)
+	s = _buffer(0.52)
+	_noise(s, 3.25, 0.052, 0.97)
+	_tone(s, 61.0, 1.96, 0.29, 615.0, 0.015)
+	_tone(s, 732.0, 0.77, 0.32, 3610.0, 0.009)
+	_tone(s, 747.0, 0.54, 0.27, -630.0, 0.022, 0.009)
+	_reflect(s, 0.058, 0.35)
+	_store("pierce", s, -6.0, 0.022, 2)
 
-	s = _buffer(0.36)
-	_tone(s, 73.0, 1.39, 0.21, 193.0, 0.021)
-	for delay: float in [0.0, 0.016, 0.059, 0.113, 0.129, 0.207]:
-		var arc := 1.0 / (1.0 + 7.0 * delay)
-		_noise(s, 2.45 * arc, 0.052, 0.96, 0.001, delay)
-		_tone(s, 190.0 + 1550.0 * delay, arc, 0.085, 2140.0, 0.007, 0.001, delay)
-	_store("chain", s, -6.0, 0.075)
+	# Arc Loom: separated bursts of corona, a charging seed, then a stepped
+	# lightning crack that opens out into rolling thunder.
+	s = _buffer(0.32)
+	_tone(s, 92.0, 1.23, 0.19, 330.0, 0.02)
+	for delay: float in [0.0, 0.054, 0.129, 0.193]:
+		_arc(s, delay, 1.0 - 3.2 * delay)
+	_store("chain", s, -8.0, 0.104, 3)
 
-	# Counter-moving sweeps close around the same unstable octave.
-	s = _buffer(1.18)
-	_tone(s, 48.0, 1.89, 0.85, 319.0, 0.082)
-	_tone(s, 96.0, 0.79, 0.91, 764.0, 0.127, 0.02)
-	_tone(s, 99.0, 0.72, 0.72, -68.0, 0.17, 0.31)
-	_noise(s, 2.6, 0.49, 0.24)
-	_reflect(s, 0.096, 0.41)
-	_store("singularity", s, -5.5, 0.025)
+	s = _buffer(0.51)
+	_tone(s, 184.0, 0.94, 0.21, -134.0, 0.088, 0.19)
+	_tone(s, 373.0, 0.55, 0.19, -238.0, 0.095, 0.197)
+	for delay: float in [0.0, 0.091, 0.155, 0.192]:
+		_arc(s, delay, 0.36 + 2.2 * delay)
+	_store("arc_seed", s, -8.0, 0.046, 2)
 
-	s = _buffer(1.05)
-	_noise(s, 2.02, 0.027, 0.49, 0.133)
-	_tone(s, 654.0, 0.65, 0.028, -599.0, 0.17, 0.129)
-	_tone(s, 41.0, 2.42, 0.78, 246.0, 0.033, 0.002, 0.159)
-	_noise(s, 4.15, 0.54, 0.18, 0.003, 0.159)
-	_metal(s, 119.0, 0.85, 0.48, 0.163)
-	_store("implosion", s, -4.5, 0.035)
+	s = _buffer(1.13)
+	_arc(s, 0.0, 1.22)
+	_arc(s, 0.029, 1.05)
+	_noise(s, 3.61, 0.24, 0.63, 0.002, 0.046)
+	_tone(s, 57.0, 1.77, 0.58, 247.0, 0.019, 0.002, 0.046)
+	_noise(s, 5.64, 0.72, 0.113, 0.031, 0.082)
+	_reflect(s, 0.139, 0.41)
+	_store("overload", s, -6.5, 0.065, 2)
 
-	s = _buffer(0.67)
-	_tone(s, 107.0, 1.18, 0.23, 487.0, 0.024)
-	_noise(s, 1.38, 0.56, 0.81, 0.037)
-	for i in 11:
-		var crack := _rng.randf_range(0.0, 0.32)
-		_metal(s, _rng.randf_range(1010.0, 2310.0), 0.22, 0.14, crack)
-		_noise(s, 0.97, 0.022, 0.94, 0.001, crack)
-	_store("frost", s, -7.5, 0.065)
+	# Null Star: turn the pitch field inside out, then pull it to silence
+	# just before the pressure wave lands.
+	s = _buffer(1.04)
+	_tone(s, 46.0, 1.51, 0.78, 282.0, 0.169)
+	_tone(s, 244.0, 0.69, 0.53, -208.0, 0.23, 0.31)
+	_tone(s, 47.0, 1.01, 0.59, 57.0, 0.12, 0.36)
+	_noise(s, 2.58, 0.61, 0.097, 0.24)
+	for i in s.size():
+		var x := float(i) / s.size()
+		s[i] *= 0.71 + 0.29 * cos(TAU * (16.0 - 8.0 * x) * x)
+	_store("singularity", s, -6.5, 0.018, 2)
 
-	s = _buffer(0.74)
-	_tone(s, 74.0, 0.93, 0.23, 59.0, 0.019, 0.006)
-	_tone(s, 92.0, 0.76, 0.18, 68.0, 0.016, 0.006, 0.128)
-	_tone(s, 329.6, 0.44, 0.38, -74.0, 0.017, 0.014)
-	_tone(s, 493.9, 0.41, 0.52, -26.0, 0.018, 0.013, 0.128)
-	_store("medlink", s, -8.5)
+	s = _buffer(1.02)
+	_noise(s, 2.66, 0.017, 0.37, 0.132)
+	_tone(s, 812.0, 0.74, 0.012, -761.0, 0.19, 0.131)
+	_tone(s, 39.0, 2.34, 0.76, 331.0, 0.039, 0.002, 0.174)
+	_tone(s, 79.0, 1.08, 0.64, 509.0, 0.03, 0.004, 0.174)
+	_noise(s, 3.88, 0.49, 0.14, 0.003, 0.174)
+	_store("implosion", s, -6.0, 0.028, 2)
+
+	# Rime: bright hairline cracks spread over a narrow jet of cold air.
+	s = _buffer(0.55)
+	_noise(s, 1.54, 0.43, 0.76, 0.028)
+	_tone(s, 156.0, 0.94, 0.18, 305.0, 0.033)
+	for i in 8:
+		var delay := 0.004 * i * i
+		_tone(s, 1060.0 + 179.0 * i, 0.26, 0.19, -141.0, 0.021, 0.001, delay)
+		_noise(s, 1.02, 0.027, 0.98, 0.001, delay)
+	_store("frost", s, -9.0, 0.075, 2)
+
+	s = _buffer(0.63)
+	_noise(s, 2.79, 0.088, 0.95)
+	_tone(s, 102.0, 1.21, 0.21, 648.0, 0.012)
+	for i in 13:
+		var chip := _rng.randf_range(0.006, 0.31)
+		_metal(s, _rng.randf_range(1170.0, 2530.0), 0.34, 0.17, chip)
+		_noise(s, 1.14, 0.036, 0.83, 0.001, chip)
+	_store("ice_break", s, -10.0, 0.16, 3)
+
+	# Medlink: soft stitch pulses followed by a stable open fifth.
+	s = _buffer(0.72)
+	for delay: float in [0.0, 0.058, 0.121]:
+		_noise(s, 0.79, 0.043, 0.47, 0.004, delay)
+		_tone(s, 109.0, 0.86, 0.088, 89.0, 0.009, 0.004, delay)
+	_tone(s, 293.3, 0.54, 0.51, -94.0, 0.022, 0.034, 0.066)
+	_tone(s, 440.0, 0.45, 0.41, -34.0, 0.016, 0.021, 0.194)
+	_store("medlink", s, -8.5, 0.008, 2)
 
 	s = _buffer(0.95)
 	_tone(s, 1140.0, 0.47, 0.16, -1020.0, 0.089, 0.093)
@@ -436,75 +607,193 @@ func _build_gear() -> void:
 	_reflect(s, 0.186, 0.51)
 	_store("scan", s, -9.0)
 
-	s = _buffer(0.97)
-	_metal(s, 147.0, 0.84, 0.43)
-	_noise(s, 2.04, 0.32, 0.37, 0.051)
-	_tone(s, 73.3, 1.22, 0.75, 141.0, 0.028)
-	_tone(s, 220.0, 0.59, 0.78, -155.0, 0.058, 0.092)
-	_tone(s, 224.0, 0.45, 0.74, 312.0, 0.063, 0.094)
-	_store("barrier", s, -6.5, 0.015)
+	s = _buffer(0.84)
+	_tone(s, 73.3, 1.14, 0.59, 176.0, 0.027)
+	_tone(s, 220.0, 0.69, 0.57, -151.0, 0.045, 0.11)
+	_tone(s, 293.3, 0.52, 0.54, 384.0, 0.063, 0.12)
+	_metal(s, 146.6, 0.69, 0.32, 0.127)
+	_store("barrier", s, -7.5, 0.014, 2)
+
+	s = _buffer(0.26)
+	_noise(s, 1.64, 0.058, 0.56)
+	_tone(s, 146.6, 1.09, 0.14, 321.0, 0.014)
+	_tone(s, 586.6, 0.61, 0.18, -422.0, 0.012, 0.004)
+	_tone(s, 880.0, 0.33, 0.13, -664.0, 0.015, 0.004)
+	_store("intercept", s, -10.5, 0.046, 2)
+
+
+func _arc(s: PackedFloat32Array, delay: float, gain: float) -> void:
+	_noise(s, 2.41 * gain, 0.041, 0.97, 0.001, delay)
+	_tone(s, _rng.randf_range(182.0, 384.0), gain, 0.072, 1860.0, 0.006, 0.001, delay)
+	for i in 4:
+		_noise(s, 1.6 * gain, 0.009, 0.86, 0.0004, delay + _rng.randf_range(0.006, 0.039))
 
 
 func _build_loadout() -> void:
-	# A double crack leaves two close, beating resonances in its wake.
-	var s := _buffer(0.46)
-	_noise(s, 3.5, 0.036, 0.98)
-	_noise(s, 2.16, 0.068, 0.74, 0.001, 0.013)
-	_tone(s, 83.0, 1.94, 0.21, 621.0, 0.011)
-	_tone(s, 986.0, 0.69, 0.34, 2640.0, 0.008)
-	_tone(s, 1003.0, 0.47, 0.29, -660.0, 0.018, 0.003, 0.013)
-	_store("pierce", s, -5.5, 0.035)
+	# Tripline: tension the wire, couple both ends, then let the whole
+	# harmonic series buckle when the field breaks.
+	var s := _buffer(0.38)
+	_metal(s, 411.0, 0.46, 0.094)
+	_tone(s, 826.0, 0.57, 0.21, -694.0, 0.036, 0.057)
+	_tone(s, 1652.0, 0.26, 0.13, -1370.0, 0.041, 0.063)
+	_store("wire", s, -9.0, 0.025, 2)
 
-	# A fracture runs up the crystal, each splinter bending away as it rings.
+	s = _buffer(0.49)
+	_tone(s, 413.0, 0.44, 0.38, 479.0, 0.025)
+	_tone(s, 826.0, 0.39, 0.29, -495.0, 0.025, 0.003, 0.064)
+	_tone(s, 103.25, 0.83, 0.28, -51.0, 0.017, 0.006, 0.075)
+	for i in s.size():
+		s[i] *= 0.61 + 0.39 * cos(TAU * 31.0 * i / RATE)
+	_store("wire_link", s, -8.0, 0.012, 2)
+
+	s = _buffer(0.46)
+	_noise(s, 2.84, 0.065, 0.83)
+	_tone(s, 68.0, 1.61, 0.23, 177.0, 0.018)
+	for harmonic: float in [1.0, 2.0, 4.0, 6.0]:
+		_tone(s, 88.0 * harmonic, 0.51, 0.36, 325.0 * harmonic, 0.056, 0.001, 0.012)
+	_store("snap", s, -7.5, 0.053, 2)
+
+	# Aphelion: three widening rings wind up over an accelerating core.
+	s = _buffer(1.19)
+	for delay: float in [0.0, 0.18, 0.29, 0.356, 0.397, 0.422]:
+		_tone(s, 68.0 + 114.0 * delay, 1.08, 0.135, 126.0, 0.012, 0.004, delay)
+	for hz: float in [110.0, 165.0, 221.0]:
+		_tone(s, hz, 0.57, 0.61, 42.0 - hz, 0.14, 0.43)
+	_noise(s, 2.13, 0.16, 0.29, 0.43)
+	_metal(s, 55.0, 1.27, 0.58, 0.441)
+	_store("aphelion", s, -7.0, 0.009, 1)
+
+	# An immediate white-hot front, then the core opens a fifth below it.
+	# The 293 ms return reinforces the sub instead of cancelling it.
+	s = _buffer(2.36)
+	_noise(s, 3.34, 0.22, 0.93)
+	_tone(s, 61.5, 2.37, 0.61, 793.0, 0.028)
+	_metal(s, 110.0, 0.91, 0.64, 0.017)
+	_noise(s, 5.14, 1.05, 0.108, 0.027, 0.086)
+	_tone(s, 41.0, 2.58, 1.53, 104.0, 0.057, 0.018, 0.093)
+	_tone(s, 82.0, 1.11, 1.19, 306.0, 0.11, 0.067, 0.093)
+	_reflect(s, 0.293, 0.52)
+	_store("nova", s, -5.0, 0.012, 1)
+
+
+func _build_impacts() -> void:
+	# Prism: a hard, wide crack, a chest hit and a short room slap. Leave
+	# space at 300 ms for the independently timed return stroke.
+	var s := _buffer(0.54)
+	_noise(s, 3.86, 0.098, 0.95)
+	_tone(s, 58.0, 2.23, 0.36, 235.0, 0.018)
+	_tone(s, 117.0, 1.34, 0.21, 406.0, 0.012, 0.001, 0.006)
+	_noise(s, 4.56, 0.34, 0.27, 0.008, 0.009)
+	_noise(s, 2.93, 0.28, 0.14, 0.013, 0.067)
+	_reflect(s, 0.046, 0.32)
+	_store("prism", s, -5.0, 0.043, 2)
+
+	s = _buffer(0.34)
+	_metal(s, 286.0, 0.81, 0.116)
+	_noise(s, 1.92, 0.074, 0.73)
+	_tone(s, 129.0, 1.11, 0.106, 177.0, 0.012)
+	_noise(s, 1.61, 0.119, 0.29, 0.058, 0.026)
+	_metal(s, 179.0, 1.04, 0.173, 0.117)
+	_noise(s, 2.25, 0.063, 0.84, 0.001, 0.117)
+	_tone(s, 83.0, 1.41, 0.151, 169.0, 0.009, 0.001, 0.119)
+	_store("cycle", s, -8.0, 0.047, 2)
+
+	# Shardstorm: irregular grazing pings tumble out of the first report.
 	s = _buffer(0.51)
-	_tone(s, 132.0, 1.23, 0.18, 680.0, 0.016)
-	for i in 8:
-		var delay := 0.003 * i * i
-		var hz := 580.0 + 213.0 * i
-		_noise(s, 1.4, 0.045, 0.93, 0.001, delay)
-		_tone(s, hz, 0.44, 0.23, hz * 0.41, 0.038, 0.001, delay)
-		_tone(s, hz * 1.71, 0.21, 0.15, -172.0, 0.021, 0.001, delay)
-	_store("shards", s, -7.0, 0.07)
+	_noise(s, 2.98, 0.157, 0.68)
+	_tone(s, 77.0, 1.93, 0.27, 379.0, 0.019)
+	_metal(s, 242.0, 0.68, 0.18)
+	_splinters(s, 9, 0.225)
+	_store("shards", s, -7.0, 0.086, 2)
 
-	# Opposing calibration sweeps settle into a pair of confirmation ticks.
-	s = _buffer(0.47)
-	_tone(s, 660.0, 0.41, 0.12, -534.0, 0.067, 0.139)
-	_tone(s, 660.0, 0.32, 0.13, 828.0, 0.061, 0.139)
-	_tone(s, 660.0, 0.53, 0.084, 0.0, 0.01, 0.002, 0.224)
-	_tone(s, 1320.0, 0.33, 0.125, 0.0, 0.01, 0.002, 0.283)
-	_store("wire", s, -9.0)
+	s = _buffer(0.31)
+	_noise(s, 1.38, 0.032, 0.95)
+	_metal(s, 813.0, 0.68, 0.16)
+	_tone(s, 627.0, 0.62, 0.23, 1435.0, 0.049, 0.004)
+	_store("ricochet", s, -14.0, 0.29, 3)
 
-	s = _buffer(0.39)
-	_noise(s, 2.8, 0.049, 0.91)
-	_tone(s, 110.0, 1.52, 0.19, 379.0, 0.01)
-	for harmonic: float in [2.0, 3.0, 5.0, 7.0]:
-		_tone(s, 110.0 * harmonic, 0.43, 0.32, 47.0 * harmonic, 0.013, 0.001, 0.017)
-	_store("snap", s, -6.5, 0.042)
+	s = _buffer(0.72)
+	_metal(s, 163.0, 1.02, 0.19)
+	_noise(s, 3.06, 0.12, 0.85)
+	_tone(s, 63.0, 1.82, 0.38, 186.0, 0.029)
+	_noise(s, 3.51, 0.36, 0.26, 0.004, 0.033)
+	_splinters(s, 17, 0.43)
+	_reflect(s, 0.071, 0.23)
+	_store("shatter", s, -8.0, 0.108, 2)
 
-	s = _buffer(0.63)
-	_noise(s, 3.18, 0.38, 0.18, 0.084)
-	_tone(s, 62.0, 0.96, 0.34, 516.0, 0.073, 0.078)
-	_noise(s, 1.21, 0.43, 0.85, 0.063, 0.071)
-	_store("comet", s, -7.5, 0.083)
+	# Comet: a pressure kick and turbulent exhaust. The secondary blast
+	# belongs to the impact, never to the end of the launch sample.
+	s = _buffer(0.72)
+	_tone(s, 49.0, 2.19, 0.42, 163.0, 0.027)
+	_noise(s, 3.52, 0.124, 0.42)
+	_noise(s, 5.41, 0.52, 0.125, 0.061)
+	_tone(s, 83.0, 0.93, 0.49, 91.0, 0.097, 0.062)
+	_noise(s, 2.63, 0.37, 0.23, 0.075, 0.067)
+	_store("comet", s, -6.0, 0.047, 2)
 
-	# Accelerating rotor contacts lock into a low, sustained octave.
-	s = _buffer(1.21)
-	for contact: float in [0.0, 0.158, 0.267, 0.34, 0.388, 0.42]:
-		_metal(s, 137.0 + 380.0 * contact, 0.43, 0.09, contact)
-	_tone(s, 147.0, 0.76, 0.58, -113.0, 0.16, 0.42)
-	_tone(s, 293.3, 0.37, 0.41, -211.0, 0.14, 0.42)
-	_tone(s, 73.3, 1.42, 0.69, 131.0, 0.024, 0.004, 0.44)
-	_store("aphelion", s, -6.5)
+	s = _buffer(2.18)
+	_noise(s, 4.13, 1.88, 0.115, 0.034)
+	_noise(s, 2.64, 1.37, 0.28, 0.26)
+	_tone(s, 77.0, 0.67, 1.42, 67.0, 0.31, 0.04)
+	_noise(s, 3.61, 1.09, 0.086, 0.36, 0.49)
+	_store("flyby", s, -12.0, 0.105)
 
-	# The blast throws a long echo; a slower sub wave follows the front.
-	s = _buffer(2.12)
-	_noise(s, 3.24, 0.17, 0.87)
-	_tone(s, 78.0, 2.17, 0.72, 724.0, 0.028)
-	_metal(s, 156.0, 0.87, 0.47, 0.019)
-	_noise(s, 4.26, 0.81, 0.14, 0.033)
-	_tone(s, 39.0, 2.65, 1.32, 96.0, 0.048, 0.036, 0.041)
-	_reflect(s, 0.256, 0.53)
-	_store("nova", s, -4.0, 0.017)
+	s = _buffer(1.64)
+	_noise(s, 3.38, 0.19, 0.78)
+	_tone(s, 52.0, 2.37, 0.71, 257.0, 0.034)
+	_noise(s, 5.88, 0.62, 0.21, 0.012)
+	_tone(s, 86.0, 1.26, 0.43, 173.0, 0.026, 0.003, 0.047)
+	for delay: float in [0.119, 0.265, 0.473, 0.751]:
+		var force := 1.0 / (1.0 + 2.7 * delay)
+		_noise(s, 6.21 * force, 0.74, 0.091, 0.031, delay)
+		_tone(s, 37.0 + 13.0 * delay, 1.63 * force, 0.63, 69.0, 0.083, 0.017, delay)
+	_reflect(s, 0.153, 0.27)
+	_store("detonation", s, -6.0, 0.063, 2)
+
+
+func _splinters(s: PackedFloat32Array, count: int, duration: float) -> void:
+	for i in count:
+		var x := _rng.randf()
+		var delay := 0.009 + duration * x * x
+		var hz := _rng.randf_range(379.0, 1770.0)
+		var gain := 0.54 - 0.27 * x
+		_noise(s, 2.92 * gain, 0.044, 0.92, 0.001, delay)
+		_tone(s, hz, gain, 0.148, hz * _rng.randf_range(-0.34, 0.86), 0.027, 0.001, delay)
+		_tone(s, hz * 2.37, gain * 0.58, 0.11, 0.0, 0.01, 0.001, delay)
+
+
+func _build_environment() -> void:
+	# Low-rate mono beds. Keep a short section beyond the end and blend
+	# it over the head, so the noise and filter states cross the loop seam.
+	var frames := 4 * DRONE_RATE
+	var overlap := 1200
+	var fire := PackedFloat32Array()
+	var steam := PackedFloat32Array()
+	fire.resize(frames + overlap)
+	steam.resize(frames + overlap)
+	var low := 0.0
+	var high := 0.0
+	var spark := 0.0
+	var gust := 0.0
+	for i in fire.size():
+		var grain := _rng.randf_range(-1.0, 1.0)
+		low += 0.123 * (grain - low)
+		gust += 0.0017 * (grain - gust)
+		spark *= 0.973
+		if grain > 0.996:
+			spark = _rng.randf_range(0.37, 1.02)
+		fire[i] = low * clampf(1.37 + 19.0 * gust, 0.61, 2.27) + grain * spark
+		var air := _rng.randf_range(-1.0, 1.0)
+		high += 0.52 * (air - high)
+		steam[i] = (air - high) * (0.68 + 0.13 * sin(TAU * 3.0 * i / frames))
+	for i in overlap:
+		var angle := 0.5 * PI * i / overlap
+		fire[i] = fire[frames + i] * cos(angle) + fire[i] * sin(angle)
+		steam[i] = steam[frames + i] * cos(angle) + steam[i] * sin(angle)
+	fire.resize(frames)
+	steam.resize(frames)
+	_store("fire_loop", fire, -17.0, 0.13, 0, DRONE_RATE)
+	_store("steam_loop", steam, -19.0, 0.082, 0, DRONE_RATE)
 
 
 func _wet_tail(s: PackedFloat32Array, count: int, duration: float) -> void:

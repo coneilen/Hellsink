@@ -46,9 +46,11 @@ func _start() -> void:
 			run.health = 48
 			run.armor = 0
 		_mouse(MOUSE_BUTTON_LEFT)
-		await _frames(8)
-		_check(run.loadout.primary_ready() < 1 or i == 0, "primary response %d" % i)
+		await _frames(2)
+		_check(run.loadout.primary_ready() < 1, "primary response %d" % i)
+		await _frames(6)
 		match i:
+			1: await _frames(44)
 			3:
 				await _frames(60)
 				_check(run.fields.wells() == 1, "gravity well stays on surface")
@@ -65,6 +67,9 @@ func _start() -> void:
 			5:
 				run._damage(60)
 				_check(run.health == 83, "barrier absorbs incoming damage")
+				run.fields.missile(run.pilot.position + Vector3(0,1,-1.8),Vector3.BACK,0)
+				await _frames(2)
+				_check(run.armor == 29, "converted projectile restores armor")
 			7: _check(run.fields.wires.is_empty(), "manual filament activation")
 			9: _check(not run.fields.guiding() and root.get_camera_3d() == run.pilot.camera, "return to helmet")
 	_check(run.loadout.primary_ready() < 0.1, "ultimate shares cooldown")

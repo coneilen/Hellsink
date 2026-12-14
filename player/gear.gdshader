@@ -162,22 +162,10 @@ void fragment() {
 		metal = mix(metal,0.86,wear);
 		rough += 0.15 * pits.r - 0.28 * metal;
 		NORMAL = normalize(NORMAL + (pits.rgb-0.5) * (0.045 + 0.12 * wear));
-		// Helmet fill, a cool edge and reflected flux keep unlit rooms readable.
-		vec3 key = normalize(vec3(-0.54,0.78,0.38));
-		float lift = max(dot(NORMAL,key),0.0);
-		float glint = pow(max(dot(reflect(-VIEW,NORMAL),key),0.0), 14.0 + 37.0*metal);
-		vec3 sky = vec3(0.79,0.89,1.0);
-		glow = paint * (vec3(0.085) + sky * (0.32 * lift + 0.12 * rim));
-		glow += sky * (0.035 + 0.21 * metal) * (rim + glint);
-		glow += led * (0.015 + 0.1 * charge + 0.37 * flare) * (sqrt(paint) + 0.6 * rim);
-		if (finish == 24) {
-			glow += paint * 0.34;
-		} else if (finish == 27) {
+		// Passive finishes get their highlights from the same lights as the walls.
+		if (finish == 27) {
 			metal = 0.73;
 			rough = 0.24 + 0.13*wear;
-			glow += sky * (0.035 + 0.21*rim + 0.3*glint) + paint*0.17;
-		} else if (finish == 6) {
-			glow += paint * 0.24;
 		}
 	}
 	ALBEDO = paint;

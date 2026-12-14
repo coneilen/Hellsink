@@ -1,15 +1,14 @@
 extends Node3D
 
-## A whole vent is one static batch. Only the shader advances the flow, so a
-## room coming back into view already has a fully developed plume.
-const COUNTS := [42, 26, 21]
-const TINTS := [Color(0.49, 0.59, 0.61, 0.51), Color(0.047, 0.042, 0.039, 0.58),
-		Color(0.32, 0.49, 0.61, 0.29)]
+## Rooms use a 3D density field. Player effects keep their batched material.
+const Combustion = preload("res://world/combustion.gd")
+const VOLUME = preload("res://world/vapor.gdshader")
 const TILE := 256
 
 static var _surface: ShaderMaterial
-static var _quad: QuadMesh
-var _batch: MultiMeshInstance3D
+var _material := ShaderMaterial.new()
+var _clock := 0.0
+var _rate := 1.0
 
 
 # R: fBm density. GB: signed slope of its low frequencies. A: the same
@@ -62,30 +61,38 @@ static func puff_material() -> ShaderMaterial:
 
 ## Direction is in world space; the node's origin is the mouth of the vent.
 func build(mode: int, direction: Vector3, size: float, seed_value: int) -> void:
-	if _quad == null:
-		_quad = QuadMesh.new()
-	if _batch == null:
-		_batch = MultiMeshInstance3D.new()
-		_batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_batch.material_override = puff_material()
-		add_child(_batch)
+	var axis := Vector3.UP if direction.is_zero_approx() else direction.normalized()
+	var reference := Vector3.UP if absf(axis.y) < 0.94 else Vector3.BACK
+	var side := axis.cross(reference).normalized()
+	var frame := Basis(side, side.cross(axis), -axis)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	var phase := rng.randf()
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.use_custom_data = true
-	mm.mesh = _quad
-	mm.instance_count = COUNTS[mode]
-	for i in mm.instance_count:
-		var start := (i + rng.randf_range(-0.16, 0.16)) / mm.instance_count
-		mm.set_instance_transform(i, Transform3D.IDENTITY)
-		mm.set_instance_color(i, TINTS[mode])
-		mm.set_instance_custom_data(i, Color(start, phase, rng.randf(), float(mode)))
-	# GPU offsets are world-aligned even under a rotated room. Bound the travel,
-	# buoyancy and outermost billow in every possible local orientation.
-	mm.custom_aabb = AABB(Vector3.ZERO, Vector3.ZERO).grow(1.62 * size)
-	_batch.multimesh = mm
-	var axis := Vector3.UP if direction.is_zero_approx() else direction.normalized()
-	_batch.set_instance_shader_parameter(&"vent", Vector4(axis.x, axis.y, axis.z, size))
+	_clock = rng.randf_range(2.0, 61.0)
+	_rate = rng.randf_range(0.89, 1.12) * sqrt(2.25 / size)
+	var up := sqrt(maxf(0.0, 1.0 - axis.y * axis.y))
+	var center := Vector3(0, 0.13 * up if mode == 0 else 0.0, -0.5)
+	var bounds := Vector3(0.81, 1.09, 1.0) if mode == 0 else Vector3(1.0, 1.0, 1.0)
+	var box := BoxMesh.new()
+	box.size = bounds
+	_material.shader = VOLUME
+	_material.set_shader_parameter(&"eddies", Combustion.noise_volume())
+	_material.set_shader_parameter(&"kind", mode)
+	_material.set_shader_parameter(&"clock", _clock)
+	_material.set_shader_parameter(&"upward", up)
+	_material.set_shader_parameter(&"offset", center)
+	_material.set_shader_parameter(&"extent", bounds * 0.5)
+	var volume := MeshInstance3D.new()
+	volume.mesh = box
+	volume.material_override = _material
+	volume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var local := global_basis.inverse() * frame
+	volume.transform = Transform3D(local.scaled_local(Vector3.ONE * size), (local * center) * size)
+	add_child(volume)
+
+func quality(grade: int) -> void:
+	_material.set_shader_parameter(&"steps", [16.0, 30.0, 42.0][grade])
+
+func _process(dt: float) -> void:
+	if not is_visible_in_tree(): return
+	_clock += dt * _rate
+	_material.set_shader_parameter(&"clock", _clock)

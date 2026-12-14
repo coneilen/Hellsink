@@ -37,6 +37,7 @@ var _haze := 0.0
 var beacons: Array[OmniLight3D] = []
 var _fires: Array[Node3D] = []
 var _vents: Array[Node3D] = []
+var _plumes: Array[Plume] = []
 
 func _ready() -> void:
 	_setup_atmosphere()
@@ -98,6 +99,7 @@ func _plume(zone: int, at: Vector3, mode: int, draft: Vector3, height: float) ->
 	vapor.position = at
 	rooms[zone].add_child(vapor)
 	vapor.build(mode, draft.normalized(), height, absi(hash(at)) % 200000)
+	_plumes.append(vapor)
 	if mode == 0: _vents.append(vapor)
 
 func _fire(zone: int, at: Vector3, size: float) -> void:
@@ -117,6 +119,7 @@ func _atmospherics() -> void:
 	_plume(1, Vector3(3.8, 0.08, -20.1), 0, Vector3(0.12, 1, -0.1), 3.2)
 	_plume(1, Vector3(-1.85, 4.1, -18), 1, Vector3(-0.38, 1, 0.08), 4.0)
 	_vents.append(rooms[2].vent)
+	_plumes.append(rooms[2].vent)
 	_plume(3, Vector3(-3.14, 0.32, -60.6), 2, Vector3(1, 0.2, 0.2), 2.35)
 	_plume(3, Vector3(5.35, 0.55, -66.6), 0, Vector3(-1, -0.14, 0.25), 1.8)
 	_fire(4, Vector3(-1.35, 0.04, -82.51), 1.26)
@@ -126,6 +129,7 @@ func _atmospherics() -> void:
 		_plume(5, Vector3(s * 3.8, -7.8, -129 + s * 6), 1, Vector3(0.24 * s, 1, 0.08), 7.3)
 		_fire(6, Vector3(s * 5.75, 0.06, -49.61), 1.74)
 		_fire(6, Vector3(s * 3.53, 0.03, -60.55), 2.05)
+	for plume in _plumes: plume.quality(grade)
 
 func connect_ambience(audio: Node) -> void:
 	for fire in _fires: audio.ambient("fire_loop", fire)
@@ -307,6 +311,7 @@ func _setup_atmosphere() -> void:
 
 func set_quality(value: int) -> void:
 	grade = value
+	for plume in _plumes: plume.quality(value)
 	environment.ssao_enabled = value > 0
 	environment.ssr_enabled = value == 2
 	environment.volumetric_fog_enabled = value > 0

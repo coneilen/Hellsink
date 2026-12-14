@@ -14,7 +14,7 @@ class Flight:
 	var velocity: Vector3
 	var ttl: float
 	var tick := 0.0
-	var bounces := 4
+	var bounces := 0
 	var distance := 0.0
 	var exhaust := 0.0
 	var seek := false
@@ -146,7 +146,7 @@ func scatter(at: Vector3, axis: Vector3, cone: float, count: int) -> void:
 		missile(at, direction, 9)
 		var shard: Flight = _flights.back()
 		shard.velocity *= _rng.randf_range(0.76, 1.23)
-		shard.bounces = _rng.randi_range(3, 5)
+		shard.bounces = _rng.randi_range(1, 2)
 
 func _fracture(shot: Flight, at: Vector3, normal: Vector3) -> void:
 	_remove(shot)
@@ -155,7 +155,7 @@ func _fracture(shot: Flight, at: Vector3, normal: Vector3) -> void:
 	_run.audio.cue("shatter", at)
 	_run.loadout.detonation(at, 11, false)
 	# The core blooms into a fresh, wide spray in the open hemisphere.
-	scatter(at + normal * 0.07, normal, 3.8, 24)
+	scatter(at + normal * 0.07, normal, 3.8, 16)
 
 func _shard(shot: Flight, step: float) -> void:
 	if shot.ttl <= 0.0:
@@ -185,12 +185,12 @@ func _shard(shot: Flight, step: float) -> void:
 			return
 		_run.fx.fleck(last, normal, false)
 		_run.air.flash(last + normal * 0.14, Color("ff9b38"), 1.65, 1.95, 0.12)
-		if _ricochet_left <= 0:
-			_run.audio.cue("ricochet", last)
-			_ricochet_left = _rng.randf_range(0.045, 0.094)
 		if shot.bounces <= 0:
 			_remove(shot)
 			return
+		if _ricochet_left <= 0:
+			_run.audio.cue("ricochet", last)
+			_ricochet_left = _rng.randf_range(0.085, 0.14)
 		remaining -= length / maxf(shot.velocity.length(), 0.01)
 		shot.bounces -= 1
 		var jitter := Vector3(_rng.randf_range(-0.13,0.13), _rng.randf_range(-0.13,0.13), _rng.randf_range(-0.13,0.13))

@@ -234,76 +234,143 @@ def stencil(panel, scale, center):
         panel(center+x*scale, center+(x+2)*scale, -13*scale, -11*scale, BLACK, scale, scale)
 
 
+def arm_radius(z, angle, side, profile):
+    """Radius of the tensioned liner. Z runs from the wrist towards the shoulder."""
+    shaft = np.interp(z, *profile)
+    # The supporting hand is supinated, the rear hand rolled up on its edge.
+    # Start the radial tendon on the thumb side of each cuff, then turn the
+    # muscle bellies towards the same landmarks at the elbow.
+    a = angle*side
+    twist = (205-z)/155
+    reach = np.clip((z-40)/80, 0, 1)
+
+    def belly(axis, focus, peak, span):
+        return np.exp(focus*(np.cos(a-axis)-1) - ((z-peak)/span)**2)
+
+    radial = 14*belly(1.58 + (.70 if side == 1 else -.36)*twist, 4.6, 184, 75)
+    flexors = 10*belly(.12 + (.62 if side == 1 else -.42)*twist, 3.55, 164, 74)
+    extensors = 10*belly(-1.46-.84*twist, 3.2, 188, 68)
+    ulnar = 7*belly(3.11+.39*twist, 4, 183, 75)
+    flatten = 4*np.cos(a)**2*np.exp(-((z-180)/120)**2)
+    upper = 10*belly(.78, 2.4, 382, 73) + 9*belly(-2.2, 2.8, 404, 85)
+    return shaft + reach**2*(3-2*reach)*(radial+flexors+extensors+ulnar-flatten+upper)
+
+
 def sleeve(m, joint, wrist, direction, length, side):
     # Local X is the inner face of the cuff, turned toward the helmet.
     arm = Part(m, joint, wrist, frame(direction, -wrist))
 
-    def mount(z, radius, angle):
-        normal = np.array([np.cos(angle), np.sin(angle), 0])
-        axes = frame(normal, (0,0,-side))
-        return Part(m, joint, arm.at(normal*radius+[0,0,z]), arm.axes @ axes)
-
     # Soft gauntlet, pressure seal and titanium quick-lock collar.
-    arm.turning([(-24,14), (-11,24), (2,27), (16,30), (37,32), (54,33)], FLEX, FABRIC)
+    arm.turning([(-24,14), (-14,23), (-6,29), (2,32), (16,35), (37,37), (43,37)], FLEX, FABRIC)
     for i in range(4):
-        z, r = i*5, 27+i*1.3
+        z, r = i*5, 32+i*1.4
         arm.turning([(z-2,r-2), (z,r+2), (z+2,r+2), (z+4,r-1)], SEAL, RUBBER)
-    arm.turning([(16,30), (19,35), (22,36), (40,38), (43,34)], GRAPHITE)
-    arm.turning([(19,34), (20,36), (22,36.7), (23,36)], STEEL)
-    arm.turning([(24,35), (25,37), (29,37.5), (30,36)], ORANGE, CERAMIC)
-    arm.turning([(30,36), (32,39), (39,39), (41,36)], SEAL, RUBBER)
+    arm.turning([(16,35), (19,41), (22,42), (40,44), (43,39)], GRAPHITE)
+    arm.turning([(19,40), (20,42), (22,43), (23,42)], STEEL)
+    arm.turning([(24,41), (25,43), (29,44), (30,42)], ORANGE, CERAMIC)
+    arm.turning([(30,42), (32,46), (39,46), (41,43)], SEAL, RUBBER)
     for i in range(10):
-        lock = mount(35, 38, i*TAU/10)
-        lock.block((0,0,0), (9,15,4), '56616b', ALLOY, 1.5)
+        a = i*TAU/10
+        normal = np.array([np.cos(a), np.sin(a), 0])
+        lock = Part(m, joint, arm.at(normal*45+[0,0,35]), arm.axes @ frame(normal, (0,0,-side)))
+        lock.block((0,0,0), (9,18,4), '56616b', ALLOY, 1.5)
         if i in (0, 1):
             lock.block((0,0,2), (3,9,.9), '42caff', LED)
 
-    # Increasing girth along the forearm. The bellows show through the dark
-    # channels between the overlapping shells and across the elbow flexure.
-    base = [(37,32), (49,36), (111,42), (127,43), (203,49), (228,50), (length,56)]
-    arm.turning(base, SEAL, RUBBER)
-    for z in [44, 50, 112, 118, 124, *range(207, min(length-4, 295), 9)]:
-        r = np.interp(z, *np.array(base).T)
-        arm.turning([(z-4,r-1), (z-2,r+3), (z,r+4), (z+1.5,r+4), (z+4,r)], FLEX, RUBBER)
-    if length > 295:
-        arm.turning([(279,49), (292,58), (305,60), (327,55), (348,62), (length,66)], FLEX, FABRIC)
+    # A single fitted pattern for the undersuit, armor, hardware and ink. The
+    # peak is proximal to the middle of the forearm; tuck back in at the elbow.
+    profile = curve([(37,38), (51,42), (82,47), (112,51), (148,57), (180,63),
+                     (190,63.4), (202,63), (230,61), (263,63), (286,65),
+                     (322,69), (365,75), (416,77), (487,78)], 8).T
 
-    for index, (start, end, r0, r1) in enumerate([(51,112,44,50), (125,207,51,59)]):
+    def surface(z, angle, lift=0.):
+        r = arm_radius(z, angle, side, profile) + lift
+        return np.stack(np.broadcast_arrays(r*np.cos(angle), r*np.sin(angle), z), -1)
+
+    def shell(z, angle, offset=0.):
+        return surface(z, angle, 8+offset)
+
+    def mount(z, angle):
+        # Fit rigid hardware to the local tangent, including the longitudinal
+        # slope of the gauntlet. Its recessed foot seats inside the ceramic.
+        along = shell(z+1, angle) - shell(z-1, angle)
+        around = shell(z, angle+.01) - shell(z, angle-.01)
+        axes = frame(np.cross(around, along), -side*along)
+        return Part(m, joint, arm.at(shell(z, angle)), arm.axes @ axes)
+
+    t = np.arange(64)*TAU/64
+    z = np.linspace(37, length, 1+int(np.ceil((length-37)/5)))[:, None]
+    liner = surface(z, t)
+    tension = np.clip((np.linalg.norm(liner[:, :, :2], axis=2)-np.interp(z, *profile))/14, 0, 1)
+    dye = pigment('222c39') + tension[..., None]*(pigment(SEAM)-pigment('222c39'))
+    arm.mesh(liner, dye.reshape(-1, 3), FABRIC)
+
+    # Compression folds gather at the moving joints, leaving the muscle bellies
+    # between the last plate and elbow visible under the taut pressure fabric.
+    for center in (44, 50, 112, 118, 124, 208, 215, 245, 254, 263, 272, 281, 290):
+        if center+9.1 > length:
+            break
+        fold = np.array([-3.6, -2, 0, 1.5, 3.6])[:, None]
+        if center >= 245:
+            fold = fold + 4*np.sin(t*side+.4) + 1.5*np.cos(3*t+.035*center)
+        height = np.array([-1, 2.4, 3.6, 3.6, -.8])[:, None]
+        arm.mesh(surface(center+fold, t, height), SEAL, RUBBER)
+
+    # Raised seams follow the radial and extensor borders in the cutaways.
+    for sign in (-1, 1):
+        for start, end in [(54,108), (129,239), (300,length-3)]:
+            if start >= end:
+                continue
+            z = np.linspace(start, end, 1+int(np.ceil((end-start)/5)))
+            path = sign*(1.19+.044*np.sin((z-start)*.044))
+            if start > 290:
+                path += side*(z-start)*.002
+            arm.line(surface(z, path, .4), 1.8, SEAL, RUBBER, 8, 1)
+            arm.line(surface(z, path, 1.8), .76, SEAM, FABRIC, 6, 1)
+
+    for index, (start, end) in enumerate([(51,112), (125,207)]):
         mid = (start+end)*.5
-        radius = (r0+r1)*.5
+        radius = arm_radius(mid, 0., side, profile)+8
 
-        def shell(z, angle, offset=0.):
-            r = r0+(z-start)*(r1-r0)/(end-start)+offset
-            return np.stack(np.broadcast_arrays(r*np.cos(angle), r*np.sin(angle), z), -1)
-
-        # Four separate ceramic leaves, with bevels rolled down to the liner.
+        # Stagger the side leaves along the muscle crests, with open channels
+        # between them and the inside plate. Roll the bevels down to the liner.
         # UV.x detail carries edge exposure for the chipped enamel shader.
-        for a, b in [(-1.07,1.07), (1.14,2.36), (2.43,TAU-2.43), (TAU-2.36,TAU-1.14)]:
-            u = np.linspace(a+.05, b-.05, 30)
-            t = np.r_[a, a+.024, u, b-.024, b]
+        for a, b, flank in [(-1.07,1.07,False), (1.32,2.36,True),
+                            (2.45,TAU-2.45,False), (-2.36,-1.32,True)]:
+            lo, hi = start, end
+            if flank:
+                lo, hi = (55,108) if not index else (132,218)
+            u = np.linspace(a+.05, b-.05, 1+int(np.ceil((b-a)*radius/3)))
+            t = np.r_[a, a+1/radius, u, b-1/radius, b]
             edge = np.minimum(t-a, b-t)*radius
             corners = np.maximum(0, 7-edge)
             rows, exposure, colors = [], [], []
-            for z in (start,start+1,start+3,start+7,mid,end-7,end-3,end-1,end):
-                dist = min(z-start,end-z)
+            sections = np.linspace(lo+7, hi-7, 1+int(np.ceil((hi-lo-14)/5)))
+            for z in np.r_[lo,lo+1,lo+3,sections,hi-3,hi-1,hi]:
+                dist = min(z-lo,hi-z)
                 cut = np.minimum(edge, dist)
                 height = np.interp(cut, [0,1,2.3], [-9,-1.6,0])
                 bias = np.sign(mid-z)*corners*max(0,1-dist/9)
-                rows.append(shell(z+bias, t, height))
+                sweep = 0.
+                if flank:
+                    # Widen the exposed tendon channel, keeping the back joint fixed.
+                    sweep = .09*np.sin(np.pi*(z-lo)/(hi-lo))*(2.36-abs(t))/1.04
+                rows.append(shell(z+bias, t+np.sign(a)*sweep, height))
                 exposure.extend(np.clip(1-abs(cut-1.6)/4, 0, 1))
                 colors.append(pigment(WHITE)*np.interp(cut, [0,1,2.3], [.08,.63,1])[:,None])
             arm.mesh(np.array(rows), np.vstack(colors), CERAMIC, False, np.array(exposure))
 
         def print_strip(x0, x1, y0, y1, color, dx0=0., dx1=0.):
-            # Subdivide around the circumference so the film never clips the arc.
+            # Conform the film to both the muscle's lengthwise curve and its arc.
             rows = []
-            for t in np.linspace(0, 1, 1+int(np.ceil((y1-y0)/4))):
-                z = mid-side*np.array([x0+dx0*t, x1+dx1*t])
-                rows.append(shell(z, side*(y0+(y1-y0)*t)/radius, .24))
+            count = 1+int(np.ceil(max(x1-x0, x1+dx1-x0-dx0)/3))
+            for t in np.linspace(0, 1, 1+int(np.ceil((y1-y0)/3))):
+                z = mid-side*np.linspace(x0+dx0*t, x1+dx1*t, count)
+                rows.append(shell(z, side*(y0+(y1-y0)*t)/radius, .33))
             arm.mesh(np.array(rows), color, INK, False)
 
         if side == 1 and index == 0:
-            wrist_display(mount(mid+7.5, radius+.75, 0))
+            wrist_display(mount(mid+7.5, 0))
         else:
             stencil(print_strip, 1.03 if index else .70, -7)
         # Paired caution bands with a break at each longitudinal panel joint.
@@ -313,7 +380,7 @@ def sleeve(m, joint, wrist, direction, length, side):
         for sign in (-1, 1):
             for z in (start+11, end-11):
                 a = sign*.79
-                seat = mount(z, np.linalg.norm(shell(z,a)[:2]), a)
+                seat = mount(z, a)
                 seat.turning([(-1,4.4), (.45,4.4), (.7,3.7)], SEAL, RUBBER, 12)
                 seat.turning([(.5,3.2), (1.2,3.2), (1.5,2.8)], STEEL, ALLOY, 8)
                 seat.turning([(1.4,1.5), (1.6,1.5)], BLACK, RUBBER, 6)

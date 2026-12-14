@@ -352,7 +352,7 @@ func primary() -> void:
 			_run._notify("SUIT RESTORED  /  BIOSCAN ACTIVE")
 		SHARDSTORM:
 			var eye: Vector3 = _run.pilot.camera.global_position
-			_run.fields.scatter(eye + aim * 0.21, aim, 0.29, 19)
+			_run.fields.scatter(eye + aim * 0.21, aim, 0.29, 12)
 			_run.air.discharge(_run.pilot.pulse_origin(), aim, 1.0)
 			_run.audio.cue("shards")
 		TRIPLINE:

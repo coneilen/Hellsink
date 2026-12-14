@@ -8,7 +8,7 @@ An original first-person horror game for Apple Silicon, built with Godot 4.8, GD
 | --- | --- |
 | ![Arrival airlock](docs/airlock.jpg) | ![The breach](docs/eclipse.jpg) |
 
-### Dead Shift 0.6 · Afterburn
+### Dead Shift 0.6.1 · Afterburn
 
 You are an orbital infantry survivor in a sealed pressure suit. Each of the ten modules has its own silhouette, animation, HUD color and recharge clocks. All slots are available from the start. Number keys select directly; the mouse wheel cycles through the kit. **R** returns to the previous device during play.
 
@@ -20,7 +20,7 @@ You are an orbital infantry survivor in a sealed pressure suit. Each of the ten 
 | 4 | Null Star | Three persistent wells draw enemies together | Collapse all active wells |
 | 5 | Rime | Frost builds into a brittle freeze | Shatter frozen targets; chill the rest |
 | 6 | Medlink | Suit repair and a six-second bioscan | Convert intercepted energy to armor |
-| 7 | Shardstorm | A fan of individually bouncing hot fragments | An arcing flak core bursts on contact |
+| 7 | Shardstorm | 12 hot fragments, each with one or two ricochets | A core bursts into 16 fragments |
 | 8 | Tripline | Nearby filaments link into a continuous fence | Discharge all filaments |
 | 9 | Comet | Accelerating projectile, exhaust and a concussive blast | Staggered, seeking three-comet salvo |
 | 0 | Aphelion | Steer a miniature star; either click releases the nova | Autonomous seeking star |
@@ -33,7 +33,11 @@ The crosshair reflects the selected module, its live charge and its current resp
 | --- | --- |
 | ![Illuminated ricochets](docs/ricochets.jpg) | ![Comet detonation](docs/comet.jpg) |
 
-Moving lights follow energy effects through the rooms. Nearby fragments share a light when a swarm is dense. Smoke sheds from the moving trail and lingers after impact. Rising soot, turbulent steam, cooling embers and volumetric fire share the level's lighting and depth.
+Moving lights follow energy effects through the rooms. Nearby fragments share a light when a swarm is dense. Smoke sheds from the moving trail and lingers after impact. Room steam, mist and soot are ray-marched volumes that curl in the draft and pick up nearby light. The quality preset controls the number of density samples.
+
+The pressure suit has shaped forearm armor over a heavier flexor and extensor profile. Only powered displays and energy elements glow at rest. Here is the same locked pose in shadow, amber light and blue light:
+
+![Suit lighting comparison](docs/suit-lighting.jpg)
 
 ### The descent
 

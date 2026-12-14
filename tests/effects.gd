@@ -28,6 +28,7 @@ func _capture() -> void:
 	root.add_child(game)
 	root.focus_exited.disconnect(game._lost_focus)
 	run = game.run
+	run.fields._rng.seed = 709
 	run.checkpoint_reached.disconnect(game._save_checkpoint)
 	run.pilot.set_process_input(false)
 	await _frames(28)
@@ -53,17 +54,21 @@ func _capture() -> void:
 	run.loadout.select(6)
 	await _frames(15)
 	run.pulse_requested = true
-	await _frames(12)
+	await _frames(2)
+	_check(run.fields._flights.size() == 12, "single controlled flak fan")
+	for shard in run.fields._flights:
+		_check(shard.bounces in [1,2], "limited ricochet budget")
+	await _frames(10)
 	var reflected := 0
 	for shot in run.fields._flights:
 		if shot.style == 9 and shot.velocity.z > 0: reflected += 1
-	_check(reflected > 5, "live fragments returned from the closed bulkhead")
+	_check(reflected in range(6,13), "live fragments returned from the closed bulkhead")
 	print("Returning fragments: ", reflected)
 	_photo("ricochets")
 	await _frames(34)
 	run.burst_requested = true
 	await _frames(22)
-	_check(run.fields._flights.size() >= 20, "a flak core burst into a new swarm")
+	_check(run.fields._flights.size() in range(8,17), "controlled secondary fragmentation")
 	_photo("flak_burst")
 	await _frames(38)
 	run.loadout.select(8)
@@ -97,6 +102,16 @@ func _capture() -> void:
 		run.pilot.camera.rotation.y = 0.21 * sin(i / 39.0)
 		await _frames(1)
 	_check(run.air._used == 0, "exhaust dissipated")
+	# Cross the jet, keeping the vent in view so the depth and parallax read.
+	var vent: Vector3 = run.facility.rooms[2].vent.global_position
+	for i in 108:
+		var t := smoothstep(0.0, 107.0, float(i))
+		run.pilot.position = Vector3(0.61 * sin(PI*t), 0.0, lerpf(-35.0, vent.z-1.8, t))
+		run.pilot.camera.look_at(vent + Vector3(lerpf(0.88,0.38,t),0.10,0))
+		await _frames(1)
+		if i == 56: _photo("steam_side")
+		if i == 104: _photo("steam_reverse")
+	run.pilot.position = Vector3(0,0,-35)
 	run.pilot.camera.rotation = Vector3.ZERO
 	for i in 17:
 		run.pulse_requested = true

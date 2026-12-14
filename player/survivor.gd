@@ -61,18 +61,12 @@ func _ready() -> void:
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mesh.extra_cull_margin = 0.5
 		mesh.lod_bias = 2.0
-	# A soft return from the helmet lamp keeps human skin legible in a blackout.
-	var bounce := OmniLight3D.new()
-	bounce.light_cull_mask = VIEW_LAYER
-	bounce.position = Vector3(-0.15, 0.15, -0.36)
-	bounce.omni_range = 0.43
-	bounce.light_energy = 0.42
-	bounce.light_color = Color("c1d7e3")
-	bounce.light_volumetric_fog_energy = 0
-	add_child(bounce)
+	# The suit and casing share the room lights. Only an active discharge
+	# casts a local reflection back onto the first-person model.
 	_device_light.light_cull_mask = VIEW_LAYER
 	_device_light.light_volumetric_fog_energy = 0
 	_device_light.omni_range = 0.26
+	_device_light.light_energy = 0.0
 	add_child(_device_light)
 
 func equip(index: int, tint: Color) -> void:
@@ -179,4 +173,4 @@ func pose(dt: float, stride: float, walk: float, velocity: Vector3, mouse: Vecto
 	gear.transform = _carry
 	gear.pose(_time, flash, charge)
 	_device_light.position = _carry * gear.origin() + Vector3(0.015, 0.06, 0.046)
-	_device_light.light_energy = 0.13 + 0.06 * _tension + 1.34 * flash + lift * 3.0
+	_device_light.light_energy = 1.34 * flash if flash > 0.005 else 0.0

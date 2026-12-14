@@ -74,8 +74,7 @@ func build(size: float, seed_value: int) -> void:
 	_time = rng.randf_range(8.0, 186.0)
 	var yaw := rng.randf_range(-PI, PI)
 	_draft = Vector3.RIGHT.rotated(Vector3.UP, yaw)
-	if _eddies == null:
-		_eddies = _noise_volume()
+	noise_volume()
 	var volume := MeshInstance3D.new()
 	var box := BoxMesh.new()
 	box.size = Vector3(1.0, 1.24, 0.88)
@@ -122,7 +121,9 @@ func _animate() -> void:
 
 # One shared 128 KiB lattice. Hardware trilinear filtering gives four independent
 # continuous noise fields, ready on the first frame without a texture worker.
-func _noise_volume() -> ImageTexture3D:
+static func noise_volume() -> ImageTexture3D:
+	if _eddies != null:
+		return _eddies
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 291791
 	var slices: Array[Image] = []
@@ -134,6 +135,7 @@ func _noise_volume() -> ImageTexture3D:
 		slices.append(Image.create_from_data(32, 32, false, Image.FORMAT_RGBA8, bytes))
 	var field := ImageTexture3D.new()
 	field.create(Image.FORMAT_RGBA8, 32, 32, 32, false, slices)
+	_eddies = field
 	return field
 
 

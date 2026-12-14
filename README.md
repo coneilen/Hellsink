@@ -50,6 +50,8 @@ mkdir -p builds
 
 `tests/mission.gd` exercises the live scene tree, physics, gates, combat events and checkpoint restore. It moves the player between test locations and clears waves programmatically. `tests/frames.gd` requires a graphical session and saves Metal-rendered PNGs under `builds/`. Build output is ignored by Git.
 
+Run `"$GODOT" --script tests/airlock.gd --quit-after 750` in a graphical session to check the first door. It holds W, sends E, measures wall-clock time between rendered frames and checks that the player crosses into the active encounter. Keep the window focused; omit `--fixed-fps` and `--headless`. To test an exported pack, use `"$GODOT" --main-pack "$PWD/builds/HELLSINK.app/Contents/Resources/HELLSINK.pck" --script "$PWD/tests/airlock.gd" --quit-after 750`.
+
 Run `"$GODOT" --script tests/lighting.gd --fixed-fps 60` to compare the same view before and after a power failure on High and Performance. For a side-by-side creature preview, use `"$GODOT" --script tests/gallery.gd`.
 
 ## Structure

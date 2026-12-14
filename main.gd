@@ -9,6 +9,8 @@ const QUALITY := ["Performance", "High", "Ultra"]
 var run: Run
 var menu_camera := Camera3D.new()
 var hud := Overlay.new()
+var _curtain := ColorRect.new()
+var _prime_frames := 0
 var map := Automap.new()
 var config := ConfigFile.new()
 var mode := "title"
@@ -34,6 +36,11 @@ func _ready() -> void:
 	film.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(film)
 	film.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_curtain.color = Color("090909")
+	_curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_curtain)
+	_curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_curtain.hide()
 	layer.add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(map)
@@ -46,7 +53,26 @@ func _ready() -> void:
 	get_window().focus_exited.connect(_lost_focus)
 	get_window().size_changed.connect(_resize)
 	if DisplayServer.get_name() != "headless":
+		# Exercise the actual viewport's skinned, shadow and hall pipelines behind
+		# the title before the player gets to the first airlock. No extra viewport.
+		_curtain.show()
+		run.preview_hall(true)
+		menu_camera.position = Vector3(0, 1.65, -8.2)
+		menu_camera.look_at(Vector3(0, 2.7, -18))
+		_prime_frames = 5
+		RenderingServer.frame_post_draw.connect(_primed_frame)
 		print("HELLSINK / ", RenderingServer.get_current_rendering_driver_name(), " / ", RenderingServer.get_video_adapter_name())
+
+func _primed_frame() -> void:
+	_prime_frames -= 1
+	if _prime_frames == 0:
+		_end_preview()
+
+func _end_preview() -> void:
+	_prime_frames = 0
+	RenderingServer.frame_post_draw.disconnect(_primed_frame)
+	run.preview_hall(false)
+	_curtain.hide()
 
 func _new_run(restore := false) -> void:
 	if is_instance_valid(run):
@@ -101,6 +127,8 @@ func _quit() -> void:
 	get_tree().quit()
 
 func _set_mode(next: String) -> void:
+	if _prime_frames > 0:
+		_end_preview()
 	mode = next
 	run.active = mode == "play"
 	run.pilot.visible = mode != "title"
@@ -119,7 +147,7 @@ func _process(_dt: float) -> void:
 	map.visible = run.active and (Input.is_physical_key_pressed(KEY_TAB) or run.pilot.map_held())
 	if map.visible:
 		map.refresh(run)
-	if mode == "title":
+	if mode == "title" and _prime_frames == 0:
 		var t := Time.get_ticks_msec() * 0.00022
 		menu_camera.position = Vector3(-2.8 + sin(t), 2.2 + 0.24 * cos(t), -44.0)
 		menu_camera.look_at(Vector3(-8.5, 6.4, -62.0))
@@ -156,7 +184,7 @@ func _input(event: InputEvent) -> void:
 				_quit()
 		"play":
 			if pause: _set_mode("pause")
-			elif key == KEY_E or pad == JOY_BUTTON_X: run.interact()
+			elif key == KEY_E or pad == JOY_BUTTON_X: run.interact_requested = true
 			elif key == KEY_Q or pad == JOY_BUTTON_RIGHT_SHOULDER: run.shift()
 			elif mouse == MOUSE_BUTTON_RIGHT: run.burst_requested = true
 			elif mouse == MOUSE_BUTTON_LEFT: run.pulse_requested = true

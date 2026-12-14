@@ -166,7 +166,8 @@ func open_gate(index: int) -> void:
 	show_rooms(false)
 	if index == 2:
 		create_tween().tween_property(exit_light, "light_energy", 6.0, 1.0)
-	var motion := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	var motion := create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
+	motion.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	motion.tween_property(panel, "position:y", panel.position.y + 3.7, 1.0)
 	motion.parallel().tween_callback(locks[index].set_disabled.bind(true)).set_delay(0.6)
 	motion.tween_callback(panel.hide)

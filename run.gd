@@ -24,6 +24,7 @@ var fx := Effects.new()
 var viscera := Viscera.new()
 var audio := Audio.new()
 var enemies: Array[Enemy] = []
+var _waiting: Array[Enemy] = []
 var orbs: Array[Node3D] = []
 var health := 100
 var armor := 25
@@ -44,6 +45,7 @@ var shift_cd := 0.0
 var slow_time := 0.0
 var invincible := 0.0
 var active := false
+var interact_requested := false
 var pulse_requested := false
 var burst_requested := false
 var warning_stage := 0
@@ -62,9 +64,27 @@ func _ready() -> void:
 	pilot.sound.connect(audio.cue)
 	for wave in WAVES:
 		total += wave.size()
+	# Build the skinned meshes, shared noise and animation rigs before the
+	# first interaction. Dormant actors are outside physics and the combat list.
+	for entry: Vector3 in WAVES[0]:
+		var enemy := _make_enemy(entry)
+		enemy.stir_after = 2.7
+		if entry.x != 0:
+			enemy.stir_after += 0.85 if entry.x < 0 else 1.95
+		enemy.process_mode = PROCESS_MODE_DISABLED
+		enemy.hide()
+		_waiting.append(enemy)
 	_update_route(false)
 
+func preview_hall(enabled: bool) -> void:
+	facility.rooms[1].visible = enabled
+	for enemy in _waiting:
+		enemy.visible = enabled
+
 func resume_checkpoint(state: Dictionary) -> void:
+	for enemy in _waiting:
+		enemy.queue_free()
+	_waiting.clear()
 	phase = 5
 	secrets = state.secrets
 	kills = state.kills
@@ -108,7 +128,8 @@ func _physics_process(dt: float) -> void:
 	pulse_requested = false
 	burst_requested = false
 	_collect()
-	_update_route(false)
+	_update_route(interact_requested)
+	interact_requested = false
 
 func _notify(text: String) -> void:
 	toast = text
@@ -154,9 +175,13 @@ func _update_route(use: bool) -> void:
 				prompt = "[E]   CYCLE AIRLOCK"
 				if use:
 					audio.cue("scratch", Vector3(5, 1, -13))
-					_open(0)
-					_spawn(0)
 					phase = 1
+					_open(0)
+					for enemy in _waiting:
+						enemy.process_mode = PROCESS_MODE_INHERIT
+						enemy.show()
+						enemies.append(enemy)
+					_waiting.clear()
 		1:
 			objective = "Enter the processing hall"
 			if pilot.position.z < -7:
@@ -221,27 +246,24 @@ func _update_route(use: bool) -> void:
 				if use:
 					_end(true)
 
-func _spawn(index: int) -> void:
-	if index > 0:
-		audio.set_intensity(true)
+func _make_enemy(entry: Vector3) -> Enemy:
 	# Each entry encodes (x, archetype, z); all spawn on the lower deck.
+	var enemy := Enemy.new()
+	enemy.position = Vector3(entry.x, 0.05, entry.z)
+	add_child(enemy)
+	enemy.setup(int(entry.y), pilot)
+	enemy.harm.connect(_damage)
+	enemy.sound.connect(audio.cue)
+	enemy.orb.connect(_orb)
+	enemy.fallen.connect(_fallen.bind(enemy))
+	return enemy
+
+func _spawn(index: int) -> void:
+	audio.set_intensity(true)
 	for entry: Vector3 in WAVES[index]:
-		var enemy := Enemy.new()
-		enemy.position = Vector3(entry.x, 0.05, entry.z)
-		add_child(enemy)
-		enemy.setup(int(entry.y), pilot)
-		enemy.harm.connect(_damage)
-		enemy.sound.connect(audio.cue)
-		enemy.orb.connect(_orb)
-		enemy.fallen.connect(_fallen.bind(enemy))
+		var enemy := _make_enemy(entry)
 		enemies.append(enemy)
-		# The first creatures are already here in the dark. Only the later
-		# ruptures announce themselves with a visible flash.
-		if index == 0:
-			enemy.stir_after = 2.7
-			if entry.x != 0:
-				enemy.stir_after += 0.85 if entry.x < 0 else 1.95
-		elif index == 1 or index == 3:
+		if index == 1 or index == 3:
 			fx.rift(enemy.position)
 
 func _fallen(at: Vector3, enemy: Enemy) -> void:

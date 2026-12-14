@@ -30,6 +30,7 @@ func build(kind: int) -> void:
 	_material.set_shader_parameter(&"grain", _noise)
 	for piece: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		piece.material_override = _material
+		piece.lod_bias = 0.65
 		piece.extra_cull_margin = 0.45
 	_motion = MOTIONS[kind].new()
 	animate(0, 0, 0, 0)

@@ -30,7 +30,6 @@ void fragment() {
 		pigment *= mix(vec3(0.27,0.19,0.20), vec3(1.28,1.16,1.09), smoothstep(0.21,0.74,mottling));
 		rough = clamp(0.54 + 0.22 * patch.b - 0.38 * streak, 0.25, 0.8);
 		relief += 0.15 * crust;
-		SSS_STRENGTH = 0.055;
 	} else if (code == 5.0) {
 		// Matted roots and thin guard hairs catch the backlight.
 		pigment *= (0.42 + 0.89 * tip) * (0.58 + 0.83 * fiber.r);
@@ -45,8 +44,6 @@ void fragment() {
 	} else if (code == 3.0) {
 		pigment *= (0.29 + 0.86 * fiber.g) * vec3(0.79, 0.49, 0.48);
 		rough = 0.15 + 0.14 * patch.g;
-		CLEARCOAT = 0.47;
-		CLEARCOAT_ROUGHNESS = 0.16;
 	} else if (code == 6.0) {
 		relief = 0.0;
 		edge = 0.0;

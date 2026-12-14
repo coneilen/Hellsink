@@ -1,0 +1,6 @@
+.godot/
+builds/
+.DS_Store
+*.blend[0-9]*
+*.log
+export_credentials.cfg

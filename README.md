@@ -1,0 +1,50 @@
+# HELLSINK · Dead Shift
+
+An original first-person action game for Apple Silicon, built with Godot 4.8, GDScript and the Forward+ Metal renderer. The first playable mission starts at the processing airlock. Restore the two power circuits, reach the breach, and extract beneath the eclipse.
+
+![The suspended reactor in Processing](docs/processing.jpg)
+
+| Arrival airlock | The breach |
+| --- | --- |
+| ![Arrival airlock](docs/airlock.jpg) | ![The breach](docs/eclipse.jpg) |
+
+## Play on macOS
+
+Launch `builds/HELLSINK.app` from a local build, or import `project.godot` in Godot 4.8 and press **F5**. The export is ARM64 only. The performance target is an M3 Pro or better. Use **F3** to display FPS and **F11** for fullscreen.
+
+| Action | Keyboard / mouse | Controller |
+| --- | --- | --- |
+| Start / confirm | Enter | A |
+| Move / look | WASD / mouse | Left / right stick |
+| Jump / dash | Space / Shift | A / LB |
+| Pulse / radial burst | Left / right mouse | RT / LT |
+| Time fracture | Q | RB |
+| Interact | E | X |
+| Tactical map (hold) | Tab | Back |
+| Pause | Esc | Start |
+
+In the pause menu: **F** cycles Performance, High and Ultra, **− / +** adjusts mouse sensitivity, **R** restarts the mission, and **Q** exits. Crossing into the breach saves a checkpoint. Use **C** on the title screen to continue it. Starting a new shift clears it. Settings and checkpoint data live in Godot's `user://hellsink.cfg`.
+
+## Build and verify
+
+Install the matching Godot macOS export template. From the repo root run `bash tools/build-mac.sh` for a checked build, or use the individual commands below:
+
+```sh
+GODOT="$HOME/Applications/Godot.app/Contents/MacOS/Godot"
+mkdir -p builds
+"$GODOT" --headless --import
+"$GODOT" --headless --script tests/mission.gd
+"$GODOT" --script tests/frames.gd
+"$GODOT" --headless --export-release 'Apple Silicon' builds/HELLSINK.app
+```
+
+`tests/mission.gd` exercises the live scene tree, physics, gates, combat events and checkpoint restore. It moves the player between test locations and clears waves programmatically. `tests/frames.gd` requires a graphical session and saves Metal-rendered PNGs under `builds/`. Build output is ignored by Git.
+
+## Structure
+
+- `main.gd` owns the title, menus, persisted state and input routing. `run.gd` owns a single mission's progression, encounters and powers.
+- `world/facility.gd` composes the procedural rooms, physics, lighting environment and props. Coordinates are metres, Y up, forward −Z. All mesh and shader generation lives in the individual room scripts.
+- `creatures/` separates movement and encounter behavior from articulated meshes. `player/` contains the pilot and pooled spell effects.
+- `audio/` synthesizes the score and spatial effects; `ui/` draws the interface. No external art packs, audio libraries or plugins are required.
+
+Built with [Godot Engine](https://godotengine.org/license/), distributed under the MIT license. See the [engine's third-party notices](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt).

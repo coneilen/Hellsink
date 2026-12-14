@@ -1,0 +1,178 @@
+extends Node3D
+
+const Run = preload("res://run.gd")
+const Overlay = preload("res://ui/overlay.gd")
+const Automap = preload("res://ui/automap.gd")
+const CONFIG := "user://hellsink.cfg"
+const QUALITY := ["Performance", "High", "Ultra"]
+
+var run: Run
+var menu_camera := Camera3D.new()
+var hud := Overlay.new()
+var map := Automap.new()
+var config := ConfigFile.new()
+var mode := "title"
+var sensitivity := 0.002
+var quality := 1
+var show_fps := false
+var closing := false
+var checkpoint: Dictionary = {}
+
+func _ready() -> void:
+	process_mode = PROCESS_MODE_ALWAYS
+	get_tree().auto_accept_quit = false
+	if config.load(CONFIG) == OK:
+		sensitivity = clampf(config.get_value("settings", "sensitivity", sensitivity), 0.0004, 0.008)
+		quality = clampi(config.get_value("settings", "quality", quality), 0, 2)
+		checkpoint = config.get_value("mission", "checkpoint", {})
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	layer.add_child(hud)
+	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(map)
+	map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map.hide()
+	add_child(menu_camera)
+	menu_camera.fov = 62
+	_new_run()
+	_set_mode("title")
+	get_window().focus_exited.connect(_lost_focus)
+	get_window().size_changed.connect(_resize)
+	if DisplayServer.get_name() != "headless":
+		print("HELLSINK / ", RenderingServer.get_current_rendering_driver_name(), " / ", RenderingServer.get_video_adapter_name())
+
+func _new_run(restore := false) -> void:
+	if is_instance_valid(run):
+		run.audio.shutdown()
+		remove_child(run)
+		run.queue_free()
+	run = Run.new()
+	add_child(run)
+	run.audio.process_mode = PROCESS_MODE_ALWAYS
+	run.pilot.sensitivity = sensitivity
+	run.facility.set_quality(quality)
+	run.finished.connect(_finish)
+	run.checkpoint_reached.connect(_save_checkpoint)
+	if restore and not checkpoint.is_empty():
+		run.resume_checkpoint(checkpoint)
+
+func _resize() -> void:
+	run.facility.set_quality(quality)
+
+func _save_checkpoint(data: Dictionary) -> void:
+	checkpoint = data
+	config.set_value("mission", "checkpoint", data)
+	_save()
+
+func _save() -> void:
+	config.set_value("settings", "quality", quality)
+	config.set_value("settings", "sensitivity", sensitivity)
+	if config.save(CONFIG) != OK:
+		push_warning("Couldn't save settings to user data.")
+
+func _finish(won: bool) -> void:
+	if won:
+		_save_checkpoint({})
+	_set_mode("won" if won else "dead")
+
+func _lost_focus() -> void:
+	if mode == "play":
+		_set_mode("pause")
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
+		_quit()
+
+func _quit() -> void:
+	if closing: return
+	closing = true
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	run.audio.shutdown()
+	# Let the mixer retire its playback references before the tree exits.
+	await get_tree().create_timer(0.12, true).timeout
+	get_tree().quit()
+
+func _set_mode(next: String) -> void:
+	mode = next
+	run.active = mode == "play"
+	run.pilot.visible = mode != "title"
+	run.facility.show_rooms(mode == "title")
+	get_tree().paused = not run.active
+	if run.active:
+		run.pilot.capture_pointer()
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if mode == "title":
+		menu_camera.make_current()
+	else:
+		run.pilot.camera.make_current()
+
+func _process(_dt: float) -> void:
+	map.visible = run.active and (Input.is_physical_key_pressed(KEY_TAB) or run.pilot.map_held())
+	if map.visible:
+		map.refresh(run)
+	if mode == "title":
+		var t := Time.get_ticks_msec() * 0.00022
+		menu_camera.position = Vector3(-2.8 + sin(t), 2.2 + 0.24 * cos(t), -44.0)
+		menu_camera.look_at(Vector3(-8.5, 6.4, -62.0))
+	hud.update_view({
+		"mode": mode, "health": run.health, "armor": run.armor, "dash": run.pilot.dash_ready,
+		"burst": 1.0 - run.burst_cd / Run.BURST_CD, "shift": 1.0 - run.shift_cd / Run.SHIFT_CD,
+		"objective": run.objective, "prompt": run.prompt, "toast": run.toast if run.toast_left > 0 else "",
+		"hurt": run.hurt, "hit": run.hit, "kills": run.kills, "total": run.total, "secrets": run.secrets,
+		"time": run.elapsed, "fps": Engine.get_frames_per_second() if show_fps else 0,
+		"sensitivity": sensitivity, "quality": QUALITY[quality], "checkpoint": not checkpoint.is_empty()
+	})
+
+func _input(event: InputEvent) -> void:
+	if closing or not event.is_pressed() or event.is_echo(): return
+	var key: int = event.keycode if event is InputEventKey else KEY_NONE
+	var mouse: int = event.button_index if event is InputEventMouseButton else MOUSE_BUTTON_NONE
+	var pad: int = event.button_index if event is InputEventJoypadButton else JOY_BUTTON_INVALID
+	var accept := key in [KEY_ENTER, KEY_KP_ENTER] or pad == JOY_BUTTON_A
+	var pause := key == KEY_ESCAPE or pad == JOY_BUTTON_START
+	if key == KEY_F3:
+		show_fps = not show_fps
+	if key == KEY_F11:
+		var full := get_window().mode == Window.MODE_FULLSCREEN
+		get_window().mode = Window.MODE_WINDOWED if full else Window.MODE_FULLSCREEN
+	match mode:
+		"title":
+			if key == KEY_C and not checkpoint.is_empty():
+				run.resume_checkpoint(checkpoint)
+				_set_mode("play")
+			elif accept or mouse == MOUSE_BUTTON_LEFT or pad == JOY_BUTTON_START:
+				_save_checkpoint({})
+				_set_mode("play")
+			elif key == KEY_ESCAPE:
+				_quit()
+		"play":
+			if pause: _set_mode("pause")
+			elif key == KEY_E or pad == JOY_BUTTON_X: run.interact()
+			elif key == KEY_Q or pad == JOY_BUTTON_RIGHT_SHOULDER: run.shift()
+			elif mouse == MOUSE_BUTTON_RIGHT: run.burst_requested = true
+			elif mouse == MOUSE_BUTTON_LEFT: run.pulse_requested = true
+		"pause":
+			if pause or accept: _set_mode("play")
+			elif key == KEY_R:
+				_save_checkpoint({})
+				_new_run()
+				_set_mode("play")
+			elif key == KEY_Q: _quit()
+			elif key == KEY_F:
+				quality = (quality + 1) % QUALITY.size()
+				_resize()
+				_save()
+			elif key in [KEY_MINUS, KEY_EQUAL, KEY_PLUS, KEY_KP_ADD, KEY_KP_SUBTRACT]:
+				var change := -0.0002 if key in [KEY_MINUS, KEY_KP_SUBTRACT] else 0.0002
+				sensitivity = clampf(sensitivity + change, 0.0004, 0.008)
+				run.pilot.sensitivity = sensitivity
+				_save()
+		"won", "dead":
+			if accept:
+				_new_run(mode == "dead")
+				_set_mode("play")
+			elif key == KEY_ESCAPE:
+				_new_run()
+				_set_mode("title")

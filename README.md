@@ -8,7 +8,17 @@ An original first-person horror game for Apple Silicon, built with Godot 4.8, GD
 | --- | --- |
 | ![Arrival airlock](docs/airlock.jpg) | ![The breach](docs/eclipse.jpg) |
 
-### Dead Shift 0.6.1 · Afterburn
+### Dead Shift 0.7 · Pressure Drop
+
+Six additional enemies bring the mission total to 35. Five short scares react to your progress and let you keep moving. Listen for the warning sounds and watch where you put your feet: restoring power changes the deck, maintenance vents run on a timed cycle, and the causeway has a marked path through its burning glyphs. Hold **Tab** to check the live deck, vent status, and safe lanes on your map.
+
+At the west lab, clear the specimen bay and use the isolation console. Read the three pressures before choosing a cell with **1–3**, or use **D-pad left/right** and **X**. An incorrect sequence causes a shock and resets the panel. Step away or press **Esc** to leave it.
+
+| Electrified deck | Isolation control |
+| --- | --- |
+| ![Electrified floor after restoring power](docs/live-deck.jpg) | ![Three pressure cells in the west laboratory](docs/pressure.jpg) |
+
+### Equipment
 
 You are an orbital infantry survivor in a sealed pressure suit. Each of the ten modules has its own silhouette, animation, HUD color and recharge clocks. All slots are available from the start. Number keys select directly; the mouse wheel cycles through the kit. **R** returns to the previous device during play.
 
@@ -20,7 +30,7 @@ You are an orbital infantry survivor in a sealed pressure suit. Each of the ten 
 | 4 | Null Star | Three persistent wells draw enemies together | Collapse all active wells |
 | 5 | Rime | Frost builds into a brittle freeze | Shatter frozen targets; chill the rest |
 | 6 | Medlink | Suit repair and a six-second bioscan | Convert intercepted energy to armor |
-| 7 | Shardstorm | 12 hot fragments, each with one or two ricochets | A core bursts into 16 fragments |
+| 7 | Shardstorm | Five hot fragments with one ricochet each | A core bursts into seven fragments |
 | 8 | Tripline | Nearby filaments link into a continuous fence | Discharge all filaments |
 | 9 | Comet | Accelerating projectile, exhaust and a concussive blast | Staggered, seeking three-comet salvo |
 | 0 | Aphelion | Steer a miniature star; either click releases the nova | Autonomous seeking star |
@@ -29,11 +39,17 @@ You are an orbital infantry survivor in a sealed pressure suit. Each of the ten 
 
 The crosshair reflects the selected module, its live charge and its current response. Every slot recharges independently. A frozen creature can also be shattered by switching to another module.
 
-| Returning fragments | Comet impact |
+| Shardstorm core | Comet impact |
 | --- | --- |
-| ![Illuminated ricochets](docs/ricochets.jpg) | ![Comet detonation](docs/comet.jpg) |
+| ![Shardstorm core bursting in Processing](docs/flak-core.jpg) | ![Comet detonation](docs/comet.jpg) |
+| **Arc Loom** | **Vector** |
+| ![A discharge branches across the breach](docs/arcloom.jpg) | ![Piercing beam striking the Regent](docs/rail.jpg) |
+| **Rime** | **Shardstorm** |
+| ![Shatter sends a wave through the lab](docs/shatter.jpg) | ![Illuminated ricochets](docs/ricochets.jpg) |
 
 Moving lights follow energy effects through the rooms. Nearby fragments share a light when a swarm is dense. Smoke sheds from the moving trail and lingers after impact. Room steam, mist and soot are ray-marched volumes that curl in the draft and pick up nearby light. The quality preset controls the number of density samples.
+
+The newest effects pass expands fireballs and their pressure fronts, gives the piercing beam a helical afterimage, and adds animated secondary strikes and branching filaments to electrical discharges. The plasma burst expands and collapses separately from the flame and soot effects.
 
 The pressure suit has shaped forearm armor over a heavier flexor and extensor profile. Only powered displays and energy elements glow at rest. Here is the same locked pose in shadow, amber light and blue light:
 
@@ -48,6 +64,8 @@ The pressure suit has shaped forearm armor over a heavier flexor and extensor pr
 | ![Collapsed passage](docs/cave_in.jpg) | ![Suspended causeway](docs/abyss.jpg) |
 
 The 196 m route moves through seven spaces. After the laboratory, follow the open sides of the two rubble piles. Cross the bridge and synchronize the suit with the stone seal. Hold **Tab** to see the way ahead. The machinery gives way to a choir as you descend.
+
+![Safe lanes on the causeway and tactical map](docs/bridge-map.jpg)
 
 Look down to see how the armored boots meet the floor. The load shifts with each stride and settles after a jump or dash. The creatures' brows, lids, cheeks and jaws deform as they move. Their bodies buckle, fall against the surrounding floor and walls, then remain in the level until you restart or reload a checkpoint.
 
@@ -81,6 +99,7 @@ Launch `builds/HELLSINK.app` from a local build, or import `project.godot` in Go
 | --- | --- | --- |
 | Start / confirm | Enter | A |
 | Move / look | WASD / mouse | Left / right stick |
+| Walk carefully | Hold C while moving | Tilt left stick partway |
 | Jump / dash | Space / Shift | A / LB |
 | Primary / alternate | Left / right mouse | RT / LT |
 | Select / cycle | 1–9, 0 / wheel | D-pad left / right |
@@ -112,10 +131,21 @@ mkdir -p builds
 To run the effects checks and record a 30 fps preview with the in-game mix:
 
 ```sh
-"$GODOT" --script tests/effects.gd --fixed-fps 30 --write-movie "$PWD/builds/Afterburn.avi" --quit-after 1120
+"$GODOT" --script tests/effects.gd --fixed-fps 30 --write-movie "$PWD/builds/Afterburn.avi" --quit-after 1210
 ```
 
 The sequence checks returning fragments, secondary fragmentation, moving light positions, lingering exhaust, heat discharge and linked fences. It uses staged viewpoints without saving mission progress.
+
+### Full gameplay recording
+
+`tests/playthrough.gd` starts at the title, presses Enter, moves with simulated game input, uses the player's normal look function, solves the pressure interlock, fights, and attempts extraction. It uses ordinary health, damage, enemies, and cooldowns. Settings and checkpoints stay in memory so recording does not overwrite player progress.
+
+The recording controller walks with **C**, checks the map at route decisions and waits through a vent cycle before crossing. For readability it eases the simulation to 65% speed during combat, including the player's inputs and enemy actions. The audio mix runs at its original pitch. This camera and pacing logic runs only in the recording script. `PLAYTHROUGH won` in the console indicates a completed run. For a rehearsal, omit `--write-movie` and its path and add `--headless`.
+
+```sh
+"$GODOT" --script tests/playthrough.gd --fixed-fps 30 --write-movie "$PWD/builds/dead-shift.avi" --quit-after 15500
+ffmpeg -i builds/dead-shift.avi -c:v libx264 -crf 17 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart builds/dead-shift.mp4
+```
 
 `tests/finale.gd` runs a synthetic, perfect-tracking pilot from the boss checkpoint. It uses suit actions and ordinary incoming damage. This checks that the fight can be completed, not how long a human player will take. `tests/arsenal.gd` switches through all ten slots and exercises the controls, effects, cameras and HUD. It then forces all three reinforcement thresholds for a 14-actor stress sample with the pilot protected. The reported intervals are wall-clock milliseconds between post-draw signals, not isolated GPU timings.
 

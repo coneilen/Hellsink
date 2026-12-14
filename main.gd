@@ -22,11 +22,12 @@ var quality := 1
 var show_fps := false
 var closing := false
 var checkpoint: Dictionary = {}
+var session_only := false
 
 func _ready() -> void:
 	process_mode = PROCESS_MODE_ALWAYS
 	get_tree().auto_accept_quit = false
-	if config.load(CONFIG) == OK:
+	if not session_only and config.load(CONFIG) == OK:
 		sensitivity = clampf(config.get_value("settings", "sensitivity", sensitivity), 0.0004, 0.008)
 		quality = clampi(config.get_value("settings", "quality", quality), 0, 2)
 		checkpoint = config.get_value("mission", "checkpoint", {})
@@ -107,6 +108,7 @@ func _save_checkpoint(data: Dictionary) -> void:
 	_save()
 
 func _save() -> void:
+	if session_only: return
 	config.set_value("settings", "quality", quality)
 	config.set_value("settings", "sensitivity", sensitivity)
 	if config.save(CONFIG) != OK:
@@ -179,6 +181,7 @@ func _process(_dt: float) -> void:
 		"boss_hp": run.boss_health(), "boss_phase": run.boss_phase, "scan_left": loadout.scan_left,
 		"shield_left": loadout.shield_left, "guiding": run.fields.guiding(), "contacts": contacts, "special": loadout.hint(),
 		"kick": loadout.kick, "stored": loadout.stored(), "locked": loadout.locked,
+		"panel": run.panel, "levels": run.readings, "drained": run.drained, "cell": run.selected_cell, "panel_error": run.panel_error,
 		"objective": run.objective, "prompt": run.prompt, "toast": run.toast if run.toast_left > 0 else "",
 		"hurt": run.hurt, "hit": run.hit, "kills": run.kills, "total": run.total, "secrets": run.secrets,
 		"time": run.elapsed, "fps": Engine.get_frames_per_second() if show_fps else 0,
@@ -208,7 +211,13 @@ func _input(event: InputEvent) -> void:
 			elif key == KEY_ESCAPE:
 				_quit()
 		"play":
-			if pause: _set_mode("pause")
+			if run.panel:
+				if key >= KEY_1 and key <= KEY_3: run.drain_cell(key - KEY_1)
+				elif key == KEY_LEFT or pad == JOY_BUTTON_DPAD_LEFT: run.selected_cell = wrapi(run.selected_cell-1,0,3)
+				elif key == KEY_RIGHT or pad == JOY_BUTTON_DPAD_RIGHT: run.selected_cell = wrapi(run.selected_cell+1,0,3)
+				elif key == KEY_E or pad == JOY_BUTTON_X or accept: run.drain_cell(run.selected_cell)
+				elif pause or pad == JOY_BUTTON_B: run.panel = false
+			elif pause: _set_mode("pause")
 			elif key >= KEY_1 and key <= KEY_9: run.loadout.select(key - KEY_1)
 			elif key == KEY_0: run.loadout.select(9)
 			elif mouse == MOUSE_BUTTON_WHEEL_UP or pad == JOY_BUTTON_DPAD_LEFT: run.loadout.select(run.loadout.slot - 1)

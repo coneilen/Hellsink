@@ -146,7 +146,7 @@ func scatter(at: Vector3, axis: Vector3, cone: float, count: int) -> void:
 		missile(at, direction, 9)
 		var shard: Flight = _flights.back()
 		shard.velocity *= _rng.randf_range(0.76, 1.23)
-		shard.bounces = _rng.randi_range(1, 2)
+		shard.bounces = 1
 
 func _fracture(shot: Flight, at: Vector3, normal: Vector3) -> void:
 	_remove(shot)
@@ -155,7 +155,7 @@ func _fracture(shot: Flight, at: Vector3, normal: Vector3) -> void:
 	_run.audio.cue("shatter", at)
 	_run.loadout.detonation(at, 11, false)
 	# The core blooms into a fresh, wide spray in the open hemisphere.
-	scatter(at + normal * 0.07, normal, 3.8, 16)
+	scatter(at + normal * 0.07, normal, 3.8, 7)
 
 func _shard(shot: Flight, step: float) -> void:
 	if shot.ttl <= 0.0:

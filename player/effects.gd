@@ -99,9 +99,30 @@ class Batch:
 		multimesh.set_instance_color(i, color)
 
 
+# The ion shaders use alpha as a shot-local clock, including during slow motion.
+# Keep the full bounds for the lifetime of the discharge; the GPU shapes the fade.
+class IonBatch:
+	extends Batch
+
+	func _init(shape: Mesh, surface: Material, capacity: int) -> void:
+		super(shape, surface, capacity)
+
+	func _draw_slot(i: int, p: Mote) -> void:
+		multimesh.set_instance_transform(i, Transform3D(p.axes * Basis.from_scale(p.size), p.origin))
+		multimesh.set_instance_color(i, Color(p.tint, p.age / p.life))
+
+
 var _streaks: Batch
 var _traces: Batch
+var _rays: IonBatch
+var _lances: IonBatch
+var _bolts: IonBatch
+var _plasma: IonBatch
+var _needles: Batch
+var _crystals: Batch
 var _chips: Batch
+var _cinders: Batch
+var _shells: Batch
 var _rings: Batch
 var _flashes: Batch
 var _quad := QuadMesh.new()
@@ -135,6 +156,8 @@ func _init() -> void:
 	grit.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
 	_chips = Batch.new(BoxMesh.new(), grit, 192)
 	add_child(_chips)
+	_setup_bursts()
+	_setup_ions(light)
 
 	var wave := light.duplicate() as StandardMaterial3D
 	wave.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -169,6 +192,100 @@ func _init() -> void:
 	_setup_fence()
 	_setup_corona()
 	_setup_marker()
+
+
+func _setup_bursts() -> void:
+	# The fragments pick up the impact lights and cool to dark, tumbling facets.
+	var ember := ShaderMaterial.new()
+	ember.shader = Shader.new()
+	ember.shader.code = """
+		shader_type spatial;
+		void fragment() {
+			ALBEDO = COLOR.rgb * 0.28;
+			ROUGHNESS = 0.58;
+			EMISSION = COLOR.rgb * (1.65 * pow(COLOR.a, 6.0));
+			ALPHA = COLOR.a;
+		}
+	"""
+	_cinders = Batch.new(BoxMesh.new(), ember, 128)
+	add_child(_cinders)
+
+	# A folding, hollow shell gives the fire a continuous edge between lobes.
+	var plasma := ShaderMaterial.new()
+	plasma.shader = Shader.new()
+	plasma.shader.code = """
+		shader_type spatial;
+		render_mode unshaded, blend_add, depth_draw_never;
+		varying float visibility;
+		void vertex() {
+			vec4 center = MODELVIEW_MATRIX[3];
+			float width = length(MODEL_MATRIX[0].xyz);
+			visibility = smoothstep(0.08, 0.65, -center.z / max(width, 0.001));
+			center.xy += VERTEX.xy * width;
+			POSITION = PROJECTION_MATRIX * center;
+		}
+		void fragment() {
+			vec2 p = UV * 2.0 - 1.0;
+			float r = length(p);
+			float t = TIME * 8.0;
+			vec2 q = p * 9.0 + 1.3 * sin(p.yx * 6.0 + vec2(t, -t));
+			float eddy = sin(q.x + t) * cos(q.y - t) + 0.4 * sin(2.7 * q.x + q.y + t);
+			float d = r + 0.12 * eddy;
+			float fold = 1.0 - smoothstep(0.01, 0.19, abs(d - 0.68));
+			float fire = smoothstep(0.08, 0.5, r) * (1.0 - smoothstep(0.55, 0.83, d));
+			ALBEDO = COLOR.rgb * (0.45 + fold) + vec3(0.34 * fold * fold);
+			ALPHA = (0.48 * fire + 0.54 * fold) * (1.0 - smoothstep(0.93, 1.0, r)) * visibility * COLOR.a;
+		}
+	"""
+	_shells = Batch.new(_quad, plasma, 12)
+	add_child(_shells)
+
+
+func _setup_ions(light: StandardMaterial3D) -> void:
+	var ribbon := ShaderMaterial.new()
+	ribbon.shader = preload("res://player/ion_ribbon.gdshader")
+	_rays = IonBatch.new(_ion_mesh([1]), ribbon, 48)
+	_lances = IonBatch.new(_ion_mesh([1, 96, 96]), ribbon, 8)
+	_bolts = IonBatch.new(_ion_mesh([48, 48, 12, 12, 12, 12], true), ribbon, 96)
+	for batch: IonBatch in [_rays, _lances, _bolts]:
+		batch.extra_cull_margin = 2.5
+		add_child(batch)
+	var shell := ShaderMaterial.new()
+	shell.shader = preload("res://player/ion_plasma.gdshader")
+	_plasma = IonBatch.new(_quad, shell, 12)
+	_plasma.extra_cull_margin = 10.0
+	add_child(_plasma)
+	_needles = Batch.new(_traces.multimesh.mesh, light, 384)
+	add_child(_needles)
+	var crystal := ImmediateMesh.new()
+	crystal.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	_shard(crystal, Vector3.FORWARD * 0.65, Vector3.BACK * 0.35, Vector3.ZERO,
+		0.38, 0.5, Color(0.6, 0.74, 1.0))
+	crystal.surface_end()
+	var facets := light.duplicate() as StandardMaterial3D
+	facets.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_crystals = Batch.new(crystal, facets, 128)
+	add_child(_crystals)
+
+
+# Each segment faces the eye independently, even when looking along the bolt.
+# UV holds both stations; UV2.x selects spine (0), coils (-), or lightning (+).
+func _ion_mesh(segments: Array[int], electric := false) -> Mesh:
+	var mesh := ImmediateMesh.new()
+	var corners := [Vector2(-1, 0), Vector2(1, 0), Vector2(-1, 1),
+		Vector2(-1, 1), Vector2(1, 0), Vector2(1, 1)]
+	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for strand in segments.size():
+		var layer := strand + 1 if electric else -strand
+		for i in segments[strand]:
+			var stations := Vector2(i, i + 1) / float(segments[strand])
+			for corner: Vector2 in corners:
+				mesh.surface_set_uv(stations)
+				mesh.surface_set_uv2(Vector2(layer, 0.0))
+				mesh.surface_add_vertex(Vector3(corner.x, corner.y,
+					0.5 - lerpf(stations.x, stations.y, corner.y)))
+	mesh.surface_end()
+	return mesh
 
 
 # One tapered, feathered dash per trace. Local -Z is the bright leading edge.
@@ -556,13 +673,21 @@ func fleck(at: Vector3, normal: Vector3, heavy: bool) -> void:
 
 
 func blast_sparks(at: Vector3, normal: Vector3) -> void:
-	var frame := Basis.IDENTITY if normal.is_zero_approx() else _axes(normal.normalized())
-	_impact_spray(at - frame.z * 0.045, frame, 46, 14, 2.65, normal.is_zero_approx())
+	var airburst := normal.is_zero_approx()
+	var frame := Basis.IDENTITY if airburst else _axes(normal.normalized())
+	var center := at if airburst else at - frame.z * 0.12
+	var plane := Basis.IDENTITY if airburst else Basis(frame.x, -frame.z, frame.y)
+	_rings.emit(center, Color(1.0, 0.77, 0.46, 0.86), 0.23,
+		Vector3(0.38, 0.56, 0.38), Vector3(6.4, 0.16, 6.4), plane)
+	_rings.emit(center, Color(FIRE, 0.57), 0.34,
+		Vector3(0.25, 0.32, 0.25), Vector3(5.7, 0.09, 5.7), plane)
+	_shells.emit(center, Color(FIRE, 0.84), 0.32, Vector3.ONE * 0.82, Vector3.ONE * 6.8)
+	_impact_spray(center, frame, 68, 28, 3.8, airburst, true)
 
 
 # The local -Z axis is the contact normal. Airbursts use the full sphere.
 func _impact_spray(at: Vector3, frame: Basis, sparks: int, chips: int, power: float,
-		airburst := false) -> void:
+		airburst := false, incandescent := false) -> void:
 	var duration := sqrt(power)
 	for i in sparks + chips:
 		var angle := _rng.randf() * TAU
@@ -571,7 +696,7 @@ func _impact_spray(at: Vector3, frame: Basis, sparks: int, chips: int, power: fl
 		var dir := frame * Vector3(cos(angle) * radial, sin(angle) * radial, -lift)
 		if i < sparks:
 			var tint := Color(1.0, 0.38, 0.043).lerp(Color(1.0, 0.96, 0.69), _rng.randf())
-			var width := _rng.randf_range(0.011, 0.024)
+			var width := _rng.randf_range(0.011, 0.024) * (1.65 if incandescent else 1.0)
 			var spark := _streaks.emit(at, tint, _rng.randf_range(0.07, 0.19) * duration,
 				Vector3(width, width, _rng.randf_range(0.065, 0.22) * power),
 				Vector3(0.003, 0.003, 0.018), _axes(dir))
@@ -580,7 +705,11 @@ func _impact_spray(at: Vector3, frame: Basis, sparks: int, chips: int, power: fl
 		else:
 			var size := Vector3(0.027, 0.052, 0.014) * _rng.randf_range(0.55, 1.3) * power
 			var tint := Color(0.12, 0.105, 0.092).lerp(Color(0.72, 0.51, 0.31), _rng.randf())
-			var chip := _chips.emit(at, tint, _rng.randf_range(0.19, 0.41) * duration,
+			var batch := _chips
+			if incandescent and i % 2 == 1:
+				batch = _cinders
+				tint = FIRE.lerp(Color(1.0, 0.78, 0.25), _rng.randf())
+			var chip := batch.emit(at, tint, _rng.randf_range(0.19, 0.41) * duration,
 				size, size * 0.48, _axes(dir))
 			chip.velocity = dir * _rng.randf_range(1.4, 4.3) * power
 			chip.gravity = 14.0
@@ -622,19 +751,24 @@ func _sparks(impact: Vector3, back: Vector3, tint: Color, count: int) -> void:
 
 
 func ray_fx(a: Vector3, b: Vector3, tint: Color, power: float = 1.0) -> void:
-	if power <= 0.0:
+	var distance := a.distance_to(b)
+	if power <= 0.0 or distance < 0.001:
 		return
-	# Keep a fine coloured filament even for the seven low-power prism rays.
+	var axis := (b - a) / distance
 	var strength := minf(power, 3.0)
-	var width := 0.008 + 0.032 * strength
-	var life := 0.075 + 0.046 * strength
-	_line(a, b, width * 4.5, Color(tint, 0.105 * strength), life * 1.35)
-	_line(a, b, width, tint, life)
-	_line(a, b, width * 0.36, tint.lerp(Color.WHITE, 0.68), life * 0.68)
-	var back := b.direction_to(a)
-	var impact := b + back * 0.05
-	_flashes.emit(impact, tint, life * 1.7, Vector3.ONE * (0.34 + strength * 1.45))
-	_sparks(impact, back, tint, mini(16, roundi(8.0 * strength)))
+	var width := 0.065 + 0.166 * strength
+	var life := 0.14 + 0.071 * strength
+	var batch := _lances if power > 2.0 else _rays
+	batch.emit((a + b) * 0.5, tint, life, Vector3(width, width, distance), Vector3.ZERO, _axes(axis))
+	var impact := b - axis * 0.055
+	var bloom := 0.28 + 1.28 * strength
+	_flashes.emit(impact, Color(tint, 0.72), life, Vector3.ONE * bloom)
+	if power > 2.0:
+		_flashes.emit(impact, tint, 0.15, Vector3(bloom * 2.1, 0.25, 1.0))
+		var plane := _axes(axis)
+		_rings.emit(impact, Color(tint, 0.8), 0.23, Vector3(0.16, 0.18, 0.16),
+			Vector3(1.65, 0.04, 1.65), Basis(plane.x, -plane.z, plane.y))
+	_sparks(impact, -axis, tint, mini(16, roundi(8.0 * strength)))
 
 
 func arc_fx(a: Vector3, b: Vector3, tint: Color) -> void:
@@ -642,25 +776,58 @@ func arc_fx(a: Vector3, b: Vector3, tint: Color) -> void:
 	if distance < 0.001:
 		return
 	var axis := (b - a) / distance
-	var frame := _axes(axis)
-	var steps := clampi(ceili(distance * 1.65), 4, 16)
-	var spread := minf(0.42, distance / steps * 0.53)
-	var core := tint.lerp(Color.WHITE, 0.72)
-	var prev := a
-	for i in range(1, steps + 1):
-		var side := frame.x.rotated(axis, _rng.randf() * TAU)
-		var point := a.lerp(b, float(i) / steps)
-		if i < steps:
-			point += side * spread * _rng.randf_range(0.35, 1.0)
-		_line(prev, point, 0.082, Color(tint, 0.58), 0.15)
-		_line(prev, point, 0.031, core, _rng.randf_range(0.075, 0.12))
-		if i % 5 == 2 and i < steps:
-			var elbow := point + (side * 1.5 + axis) * spread
-			var tip := elbow + (axis * 1.6 + side.rotated(axis, 1.2)) * spread
-			_line(point, elbow, 0.028, tint, 0.12)
-			_line(elbow, tip, 0.016, core, 0.085)
-		prev = point
-	_flashes.emit(b - axis * 0.04, tint, 0.21, Vector3.ONE * 1.65)
+	_discharge(a, axis, distance, tint, clampf(distance * 0.056, 0.085, 0.235), 0.265)
+	var impact := b - axis * 0.055
+	_flashes.emit(impact, Color(tint, 0.68), 0.24, Vector3.ONE * 1.8)
+	_flashes.emit(impact, tint.lerp(Color.WHITE, 0.48), 0.105, Vector3.ONE * 0.55)
+
+
+func _discharge(at: Vector3, axis: Vector3, distance: float, tint: Color,
+		width: float, life: float) -> void:
+	var frame := _axes(axis).rotated(axis, _rng.randf() * TAU)
+	_bolts.emit(at + axis * distance * 0.5, tint, life,
+		Vector3(width, width, distance), Vector3.ZERO, frame)
+
+
+func energy_burst(at: Vector3, radius: float, tint: Color) -> void:
+	if radius <= 0.0:
+		return
+	var size := clampf(radius / 6.0, 0.5, 1.7)
+	var hot := tint.lerp(Color.WHITE, 0.46)
+	_plasma.emit(at, tint, 0.62, Vector3.ONE * radius * 2.16)
+	# The pressure front escapes the shell, followed by a thin returning wave.
+	var edge := Vector3(radius, 0.16 * size, radius)
+	_rings.emit(at, Color(hot, 0.74), 0.34, Vector3(0.18, 0.86, 0.18) * size, edge * 1.18)
+	_rings.emit(at, Color(tint, 0.55), 0.54, edge, Vector3(0.04, 0.37, 0.04) * size)
+	var turn := _rng.randf() * TAU
+	for i in 10:
+		var angle := turn + TAU * (i + _rng.randf() * 0.64) / 10.0
+		var dir := Vector3(cos(angle), _rng.randf_range(-0.38, 0.88), sin(angle)).normalized()
+		var length := radius * _rng.randf_range(0.55, 1.06)
+		_discharge(at + dir * radius * 0.09, dir, length, tint,
+			0.16 * size, _rng.randf_range(0.26, 0.46))
+	# The last third of the spray pulls back in as the central field collapses.
+	for i in 72:
+		var angle := turn + i * 2.39996
+		var lift := _rng.randf_range(-0.82, 1.0)
+		var radial := sqrt(1.0 - lift * lift)
+		var dir := Vector3(cos(angle) * radial, lift, sin(angle) * radial)
+		var inward := i >= 48
+		var life := _rng.randf_range(0.48, 0.64) if inward else _rng.randf_range(0.21, 0.47)
+		var reach := radius * _rng.randf_range(0.56, 1.26)
+		var start := at + dir * (reach if inward else radius * 0.08)
+		var axis := -dir if inward else dir
+		var width := _rng.randf_range(0.028, 0.069) * size
+		var color := tint.lerp(hot, _rng.randf())
+		var spark := _needles.emit(start, color, life,
+			Vector3(width, width, _rng.randf_range(0.36, 1.16) * size),
+			Vector3(0.008, 0.008, 0.075), _axes(axis))
+		spark.velocity = axis * (reach / life)
+		if i % 4 == 0:
+			var shard_size := Vector3(0.17, 0.095, 0.48) * size * _rng.randf_range(0.52, 1.3)
+			var shard := _crystals.emit(start, color, life, shard_size, shard_size * 0.24, _axes(axis))
+			shard.velocity = spark.velocity
+			shard.spin = _rng.randf_range(-19.0, 19.0)
 
 
 func ring_fx(at: Vector3, radius: float, tint: Color) -> void:
@@ -693,30 +860,42 @@ func nova(at: Vector3) -> void:
 
 func supernova(at: Vector3) -> void:
 	var white_hot := ION.lerp(Color.WHITE, 0.77)
-	_flashes.emit(at, white_hot, 0.14, Vector3.ONE * 7.5)
-	_flashes.emit(at, Color(ION, 0.74), 0.39, Vector3(16.0, 3.0, 1.0))
-	_flashes.emit(at, Color(ICE, 0.46), 0.52, Vector3.ONE * 9.0)
-	var edge := Vector3(13.0, 0.24, 13.0)
-	_rings.emit(at, white_hot, 0.34, Vector3(0.45, 1.6, 0.45), edge)
-	_rings.emit(at, ION, 0.51, Vector3(0.2, 0.8, 0.2), edge)
-	for tilt in [-0.38, 0.38]:
-		_rings.emit(at, Color(ICE, 0.62), 0.43, Vector3(0.2, 0.4, 0.2), edge,
+	var radius := 13.0 * 1.75
+	_flashes.emit(at, white_hot, 0.11, Vector3.ONE * 11.0)
+	_flashes.emit(at, Color(ION, 0.65), 0.29, Vector3(28.0, 3.4, 1.0))
+	_flashes.emit(at, Color(ICE, 0.32), 0.46, Vector3.ONE * 15.0)
+	_shells.emit(at, ION, 0.37, Vector3.ONE * 1.8, Vector3.ONE * radius)
+	_shells.emit(at, Color(0.21, 0.28, 1.0, 0.74), 0.53,
+		Vector3.ONE, Vector3.ONE * (radius * 0.74))
+	# The white front outruns two intersecting blue arcs and a slower equatorial echo.
+	var edge := Vector3(radius, 0.32, radius)
+	_rings.emit(at, white_hot, 0.31, Vector3(0.72, 2.0, 0.72), edge)
+	_rings.emit(at, ION, 0.51, Vector3(0.36, 1.2, 0.36), edge * 0.95)
+	for tilt in [-0.56, 0.56]:
+		_rings.emit(at, Color(ICE, 0.69), 0.43, Vector3(0.32, 0.7, 0.32), edge * 0.92,
 			Basis(Vector3.RIGHT, tilt))
-	for i in 80:
-		var angle := TAU * (i + _rng.randf()) / 80.0
+	for i in 112:
+		var angle := TAU * (i + _rng.randf()) / 112.0
 		var dir := Vector3.FORWARD.rotated(Vector3.UP, angle)
-		dir.y = _rng.randf_range(-0.34, 0.82) if i % 3 == 0 else _rng.randf_range(-0.09, 0.16)
+		dir.y = _rng.randf_range(-0.65, 1.2) if i % 3 == 0 else _rng.randf_range(-0.09, 0.16)
 		dir = dir.normalized()
 		var life := _rng.randf_range(0.29, 0.58)
 		var tint := ION.lerp(white_hot, _rng.randf())
-		var ion := _streaks.emit(at + dir * 0.42, tint, life,
-			Vector3(0.038, 0.038, _rng.randf_range(0.65, 2.1)), Vector3.ZERO, _axes(dir))
-		ion.velocity = dir * (_rng.randf_range(7.2, 12.58) / life)
+		var origin := at + dir * 0.7
+		var ion := _streaks.emit(origin, tint, life,
+			Vector3(0.061, 0.061, _rng.randf_range(1.1, 3.6)), Vector3.ZERO, _axes(dir))
+		ion.velocity = dir * (radius * _rng.randf_range(0.55, 0.97) / life)
 		ion.gravity = 8.0
-		if i % 8 == 0:
-			var flare := _flashes.emit(at + dir * 0.42, tint, life, Vector3.ONE * 1.35)
+		if i % 7 == 0:
+			var flare := _flashes.emit(origin, tint, life, Vector3.ONE * 2.3)
 			flare.velocity = ion.velocity
 			flare.gravity = ion.gravity
+			var size := Vector3(0.16, 0.094, 0.44) * _rng.randf_range(0.65, 1.35)
+			var shard := _cinders.emit(origin, ICE.lerp(ION, _rng.randf()), life,
+				size, size * 0.4, _axes(dir))
+			shard.velocity = ion.velocity
+			shard.gravity = ion.gravity
+			shard.spin = _rng.randf_range(-22.0, 22.0)
 
 
 func dissolve(at: Vector3) -> void:

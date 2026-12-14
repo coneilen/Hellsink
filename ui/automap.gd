@@ -2,6 +2,7 @@ extends Control
 
 const Run = preload("res://run.gd")
 const Facility = preload("res://world/facility.gd")
+const Hazards = preload("res://world/hazards.gd")
 const PAPER := Color("f4efe3")
 const ASH := Color("b4b5af")
 const SIGNAL := Color("ff702d")
@@ -13,7 +14,7 @@ const CENTER_X := 162.0
 const UNIT := 9.0
 const LANE := 2.175 # Centre of the 3.65 m clearance beside each collapse.
 const TASKS := ["CYCLE AIRLOCK", "ENTER HALL", "BREAKER A", "RELAY B  /  +4 M",
-	"CLEAR HALL", "MAINTENANCE", "ENTER LAB", "ISOLATOR", "CLEAR LAB",
+	"CLEAR HALL", "MAINTENANCE", "ENTER LAB", "PRESSURE CONTROL", "CLEAR LAB",
 	"FALLEN PASSAGE", "CROSS ABYSS", "ENTER BREACH", "SURVIVE  /  01",
 	"THE REGENT", "EXTRACT"]
 
@@ -74,7 +75,9 @@ func _draw() -> void:
 	for y in [70, 744]:
 		draw_rect(Rect2(0, y, 448, 2), RULE)
 	_diamond(self, Vector2(32, 774))
-	draw_string(_body, Vector2(56, 781), TASKS[_phase], HORIZONTAL_ALIGNMENT_LEFT, -1, 19, SIGNAL)
+	var task: String = TASKS[_phase]
+	if _hostiles > 0 and _phase in [7,10]: task = "CLEAR LAB" if _phase == 7 else "CLEAR CAUSEWAY"
+	draw_string(_body, Vector2(56, 781), task, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, SIGNAL)
 	draw_circle(Vector2(292, 774), 5, ALARM)
 	draw_string(_body, Vector2(308, 780), "HOSTILES  %02d" % _hostiles, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, PAPER)
 
@@ -92,7 +95,25 @@ func _draw_map() -> void:
 		_map.draw_line(Vector2(0, grid_y), Vector2(WINDOW.x, grid_y), Color("ede9db0c"))
 		grid_y += 36.0
 	_layout()
+	_hazards()
 	_markers()
+
+
+func _hazards() -> void:
+	if _run.phase >= 3:
+		var deck := Rect2(_point(Vector3(-4.5,0,-20)), Vector2(9,5) * UNIT)
+		_map.draw_rect(deck, Color(ALARM, 0.28))
+		_map.draw_rect(deck, ALARM, false, 1.5)
+		_map.draw_string(_body, deck.position + Vector2(0,28), "LIVE", HORIZONTAL_ALIGNMENT_CENTER, deck.size.x, 15, PAPER)
+	if _run.phase in [5,6]:
+		var vent := Rect2(_point(Vector3(-1.4,0,-45)), Vector2(2.8,3) * UNIT)
+		_map.draw_rect(vent, _run.hazards.vent_color())
+	for i in Hazards.GAPS.size():
+		var mid := _point(Vector3(0,0,-Hazards.GAPS[i]))
+		var side: Vector2 = Vector2.RIGHT * Hazards.LANES[i] * UNIT
+		var span := Vector2.DOWN * 3 * UNIT
+		_map.draw_line(mid-side-span, mid-side+span, Color(ALARM,0.65), 2*UNIT)
+		_map.draw_dashed_line(mid+side-span, mid+side+span, Hazards.SAFE, 4, 6)
 
 
 func _layout() -> void:
@@ -184,7 +205,7 @@ func _objective(at: Vector3) -> Vector3:
 		3: return Facility.RELAY
 		5: return Vector3(0, 0, -50.0 if at.z < Facility.GATES[1] else Facility.GATES[1])
 		6: return Vector3(0, 0, -53)
-		7: return Facility.ISOLATOR
+		7: return Facility.ISOLATOR if _run.enemies.is_empty() else Vector3.INF
 		9:
 			if at.z >= Facility.GATES[2]:
 				return Vector3(0, 0, Facility.GATES[2])
@@ -194,7 +215,7 @@ func _objective(at: Vector3) -> Vector3:
 			if at.z > -100:
 				return Vector3(-LANE, 0, -93.0 if at.x > -1 and at.z > -94 else -100.5)
 			return Vector3(0, 0, -104)
-		10: return Vector3(0, Facility.OFFSET.y, Facility.GATES[3])
+		10: return Vector3(0, Facility.OFFSET.y, Facility.GATES[3]) if _run.enemies.is_empty() else Vector3.INF
 		11: return Facility.OFFSET + Vector3(0, 0, -34)
 		14: return Vector3(0, Facility.OFFSET.y, Facility.GATES[4])
 	return Vector3.INF

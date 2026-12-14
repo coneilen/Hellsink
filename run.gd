@@ -13,16 +13,19 @@ const Audio = preload("res://audio/sound.gd")
 const Loadout = preload("res://player/loadout.gd")
 const Fields = preload("res://player/fields.gd")
 const Atmosphere = preload("res://player/atmosphere.gd")
+const Frights = preload("res://world/frights.gd")
+const Hazards = preload("res://world/hazards.gd")
 const SHIFT_CD := 12.0
 const WAVES := [
 	[Vector3(0,0,-15), Vector3(-6,1,-21), Vector3(5,0,-24)],
-	[Vector3(3,1,-10), Vector3(3,3,-21), Vector3(1,2,-26), Vector3(-8,0,-25)],
-	[Vector3(-8,0,-39), Vector3(3,4,-45), Vector3(10,1,-48), Vector3(-2,5,-53), Vector3(7,3,-55)],
+	[Vector3(3,1,-10), Vector3(3,3,-21), Vector3(1,2,-26), Vector3(-8,0,-25), Vector3(6,0,-13)],
+	[Vector3(-8,0,-39), Vector3(3,4,-45), Vector3(10,1,-48), Vector3(-2,5,-53), Vector3(7,3,-55), Vector3(-4,2,-57)],
 	[Vector3(0,6,-51), Vector3(8,1,-37), Vector3(-9,1,-54), Vector3(-3,0,-39), Vector3(9,3,-53)],
-	[Vector3(3,4,-66)],
-	[Vector3(-3,5,-57), Vector3(0,1,-74)],
+	[Vector3(-2,1,-55.5), Vector3(3,4,-66)],
+	[Vector3(-3,5,-57), Vector3(0,1,-74), Vector3(2,3,-67)],
 	[Vector3(8,4,-55), Vector3(-10,0,-43), Vector3(4,1,-40), Vector3(-3,2,-58)],
-	[Vector3(-10,3,-55), Vector3(9,5,-46), Vector3(-3,1,-38), Vector3(4,0,-56), Vector3(-10,4,-37)]
+	[Vector3(-10,3,-55), Vector3(9,5,-46), Vector3(-3,1,-38), Vector3(4,0,-56), Vector3(-10,4,-37)],
+	[Vector3(-0.82,0,-151), Vector3(0.78,5,-155)]
 ]
 
 var facility := Facility.new()
@@ -33,6 +36,14 @@ var audio := Audio.new()
 var loadout := Loadout.new()
 var fields := Fields.new()
 var air := Atmosphere.new()
+var frights := Frights.new()
+var hazards := Hazards.new()
+var panel := false
+var readings: Array[int] = [53, 87, 26]
+var drained: Array[int] = []
+var selected_cell := 0
+var panel_error := 0.0
+var _bridge_awake := false
 var enemies: Array[Enemy] = []
 var _waiting: Array[Enemy] = []
 var boss: Enemy
@@ -89,6 +100,11 @@ func _ready() -> void:
 	pilot.position = Vector3(0, 0.05, 4.4)
 	add_child(pilot)
 	pilot.sound.connect(audio.cue)
+	add_child(hazards)
+	hazards.setup(self)
+	add_child(frights)
+	frights.setup(self)
+	readings.shuffle()
 	for wave in WAVES:
 		total += wave.size()
 	# Build the skinned meshes, shared noise and animation rigs before the
@@ -119,7 +135,7 @@ func resume_checkpoint(state: Dictionary) -> void:
 	# Older saves had a different roster. Score the completed encounters using
 	# this version's wave sizes, rather than importing an obsolete kill total.
 	kills = WAVES[0].size() + WAVES[1].size()
-	if deep: kills += WAVES[4].size() + WAVES[5].size()
+	if deep: kills += WAVES[4].size() + WAVES[5].size() + WAVES[8].size()
 	loadout.select(int(state.get("slot", 0)), true)
 	elapsed = state.time
 	health = maxi(75, state.health)
@@ -132,6 +148,7 @@ func resume_checkpoint(state: Dictionary) -> void:
 	facility.first_room = 6 if deep else 2
 	facility.open_count = 4 if deep else 2
 	_deepest = -pilot.position.z
+	frights.resume(_deepest)
 	facility.follow(pilot.position.z)
 	facility.show_rooms(false)
 	if place == "regent":
@@ -157,6 +174,7 @@ func _physics_process(dt: float) -> void:
 	hurt = maxf(0, hurt - dt * 2.3)
 	hit = maxf(0, hit - dt * 6)
 	invincible = maxf(0, invincible - dt)
+	panel_error = maxf(0, panel_error - dt)
 	loadout.tick(dt)
 	shift_cd = maxf(0, shift_cd - dt)
 	slow_time = maxf(0, slow_time - dt)
@@ -165,13 +183,19 @@ func _physics_process(dt: float) -> void:
 		enemy.slow = speed
 	facility.environment.ambient_light_color = Color("72b3bc") if slow_time > 0 else Facility.AMBIENT
 	_haunt(dt)
+	frights.tick(dt)
+	hazards.tick(dt)
+	if not active: return
 	fields.tick(dt, speed)
 	if boss_phase > 0: _regent_tick(dt)
 	if not active:
 		return
 	var right := pilot.trigger_down(JOY_AXIS_TRIGGER_RIGHT)
 	var left := pilot.trigger_down(JOY_AXIS_TRIGGER_LEFT)
-	if fields.guiding():
+	if panel:
+		pulse_requested = false
+		burst_requested = false
+	elif fields.guiding():
 		if pulse_requested or burst_requested or ((right or left) and not _held_trigger):
 			fields.trigger_nova()
 		pulse_requested = false
@@ -233,6 +257,26 @@ func _open(index: int) -> void:
 
 func interact() -> void:
 	_update_route(true)
+
+func drain_cell(index: int) -> void:
+	if not active or not panel or index < 0 or index > 2 or index in drained or panel_error > 0: return
+	selected_cell = index
+	for i in readings.size():
+		if not i in drained and readings[i] > readings[index]:
+			drained.clear()
+			panel_error = 0.8
+			audio.cue("wrong")
+			_damage(19)
+			return
+	drained.append(index)
+	audio.cue("confirm")
+	if drained.size() == 3:
+		panel = false
+		pilot.reach()
+		audio.cue("trip", Facility.ISOLATOR)
+		facility.set_circuit(3)
+		_spawn(5)
+		phase = 8
 
 func _update_route(use: bool) -> void:
 	prompt = ""
@@ -299,14 +343,14 @@ func _update_route(use: bool) -> void:
 				phase = 7
 		7:
 			objective = "Release isolation  /  West lab"
-			if _near(Facility.ISOLATOR):
-				prompt = "[E]   RELEASE ISOLATION"
-				if use:
+			if not _near(Facility.ISOLATOR):
+				panel = false
+			elif not panel:
+				prompt = "[E]   OPEN PRESSURE CONTROL" if enemies.is_empty() else "CLEAR SPECIMEN BAY FIRST"
+				if use and enemies.is_empty():
+					panel = true
 					pilot.reach()
-					audio.cue("trip", Facility.ISOLATOR)
-					facility.set_circuit(3)
-					_spawn(5)
-					phase = 8
+					audio.cue("switch")
 		8:
 			objective = "Contain the escape  /  %d left" % enemies.size()
 			if enemies.is_empty():
@@ -319,7 +363,12 @@ func _update_route(use: bool) -> void:
 				phase = 10
 		10:
 			objective = "Cross the suspended causeway"
-			if _near(Vector3(0,-8,-158), 3.4):
+			if not _bridge_awake and pilot.position.z < -123:
+				_bridge_awake = true
+				_spawn(8)
+			if not enemies.is_empty():
+				objective = "Clear the causeway  /  %d left" % enemies.size()
+			elif _near(Vector3(0,-8,-158), 3.4):
 				prompt = "[E]   SYNC SUIT TO SEAL"
 				if use:
 					pilot.pulse(true)
@@ -407,6 +456,7 @@ func _make_enemy(entry: Vector3, offset := Vector3.ZERO) -> Enemy:
 func _spawn(index: int) -> void:
 	audio.set_intensity(index != 4)
 	var offset := Facility.OFFSET if index in [2,3,6,7] else Vector3.ZERO
+	if index == 8: offset = Vector3.DOWN * 8
 	for entry: Vector3 in WAVES[index]:
 		var enemy := _make_enemy(entry, offset)
 		enemies.append(enemy)

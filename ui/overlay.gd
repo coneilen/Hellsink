@@ -70,6 +70,7 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * factor)
 	if mode == "play":
 		_gameplay()
+		if _view.get("panel", false): _interlock()
 	else:
 		_menu(mode)
 	var fps: int = int(_view.get("fps", 0))
@@ -341,6 +342,26 @@ func _loadout(p: Vector2, selected: int, compact: bool, opacity: float = 1.0) ->
 			_text(SLOT_KEYS[i], cell + Vector2(7, 28), 17, tint)
 			_text(SLOTS[i], cell + Vector2(57, 28), 17, PAPER, w - 62)
 
+
+func _interlock() -> void:
+	var p := _canvas * 0.5 - Vector2(329,212)
+	var fault: bool = _view.panel_error > 0
+	var accent := ALARM if fault else ICE
+	_plate(p,658,424,Color("061019fa"),accent,20)
+	_text("Q-02    /    ISOLATION CONTROL",p+Vector2(34,45),21,accent)
+	_text("SURGE  /  PANEL RESET" if fault else "Drain highest pressure first",p+Vector2(34,94),32,PAPER)
+	_text("Incorrect order causes shock damage.",p+Vector2(34,129),19,ASH)
+	for i in 3:
+		var pos := p + Vector2(34+201*i,156)
+		var done: bool = i in _view.drained
+		var amount: int = 0 if done else _view.levels[i]
+		var color := ICE if done else SIGNAL
+		_plate(pos,186,176,Color("14212a"),accent if i == _view.cell else RULE,9)
+		_text("[ %d ]   CELL %s" % [i+1,["A","B","C"][i]],pos+Vector2(16,35),19,PAPER)
+		_text("VENTED" if done else "%d%%" % amount,pos+Vector2(16,95),38,color)
+		for j in 12:
+			draw_rect(Rect2(pos+Vector2(16+j*13,123),Vector2(10,25)),color if amount > j*100.0/12.0 else RULE)
+	_text("1–3    DRAIN      /      D-PAD + X    SELECT      /      ESC    LEAVE",p+Vector2(34,385),18,ASH,590)
 
 func _gameplay() -> void:
 	var center: Vector2 = _canvas * 0.5

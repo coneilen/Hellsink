@@ -82,7 +82,7 @@ func _start() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	run = game.run
 	run.pilot.set_process_input(false)
-	_check(run.kills == 15 and run.loadout.slot == 8 and run.health == 100, "boss retry and equipment restored")
+	_check(run.kills == 21 and run.loadout.slot == 8 and run.health == 100, "boss retry and equipment restored")
 	run.pilot.camera.rotation.x = 0.13
 	await _frames(188)
 	_check(run.boss_phase == 1 and run.enemies.size() == 5, "boss retry spawns first guard")

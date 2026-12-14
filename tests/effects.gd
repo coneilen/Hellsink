@@ -55,20 +55,20 @@ func _capture() -> void:
 	await _frames(15)
 	run.pulse_requested = true
 	await _frames(2)
-	_check(run.fields._flights.size() == 12, "single controlled flak fan")
+	_check(run.fields._flights.size() == 5, "reduced flak fan")
 	for shard in run.fields._flights:
-		_check(shard.bounces in [1,2], "limited ricochet budget")
+		_check(shard.bounces == 1, "single ricochet budget")
 	await _frames(10)
 	var reflected := 0
 	for shot in run.fields._flights:
 		if shot.style == 9 and shot.velocity.z > 0: reflected += 1
-	_check(reflected in range(6,13), "live fragments returned from the closed bulkhead")
+	_check(reflected in range(2,6), "live fragments returned from the closed bulkhead")
 	print("Returning fragments: ", reflected)
 	_photo("ricochets")
 	await _frames(34)
 	run.burst_requested = true
 	await _frames(22)
-	_check(run.fields._flights.size() in range(8,17), "controlled secondary fragmentation")
+	_check(run.fields._flights.size() in range(2,8), "controlled secondary fragmentation")
 	_photo("flak_burst")
 	await _frames(38)
 	run.loadout.select(8)

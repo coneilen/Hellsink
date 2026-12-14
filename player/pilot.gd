@@ -8,6 +8,7 @@ var dash_ready: float = 1.0
 var dread := 0.0
 
 const SPEED := 8.6
+const WALK_SPEED := 2.45
 const DASH_TIME := 0.15
 const DASH_COOLDOWN := 0.88
 const EYE_HEIGHT := 1.65
@@ -145,6 +146,8 @@ func _physics_process(delta: float) -> void:
 	)
 	axes = (axes + _stick(JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y, 0.17)).limit_length()
 	var wish: Vector3 = basis * Vector3(axes.x, 0.0, axes.y)
+	if Input.is_physical_key_pressed(KEY_C):
+		wish *= WALK_SPEED / SPEED
 	var grounded: bool = is_on_floor()
 	_coyote = 0.105 if grounded else maxf(0.0, _coyote - delta)
 	if _jump_buffer > 0.0 and _coyote > 0.0:

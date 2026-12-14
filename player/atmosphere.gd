@@ -157,20 +157,34 @@ func discharge(at: Vector3, forward: Vector3, strength: float) -> void:
 		puff(origin + forward * (0.11 * i), eddy + forward * _rng.randf_range(0.7,2.3), Color(0.35,0.32,0.26,0.19), 0.085, 0.46 * strength, _rng.randf_range(0.3,0.59))
 
 func explosion(at: Vector3, normal: Vector3, size: float) -> void:
-	var center := at + normal * 0.11
-	flash(center, Color("ff7c29"), 9.0 * size, 13.5 * size, 0.52)
-	flash(center + normal * 0.34, Color("ffddb0"), 5.8 * size, 8.0, 0.14)
-	for i in 24:
-		var dir := Vector3(_rng.randf_range(-1,1), _rng.randf_range(-0.68,1.24), _rng.randf_range(-1,1)).normalized()
-		if dir.dot(normal) < 0: dir = dir.bounce(normal)
-		var drift := dir * _rng.randf_range(1.2,5.5) * size + Vector3.UP * 0.68
-		var tint := Color(0.15,0.126,0.103,0.59) if i % 3 else Color(0.28,0.22,0.17,0.41)
-		puff(center + dir * 0.19, drift, tint, 0.26 * size, _rng.randf_range(1.2,2.5) * size, _rng.randf_range(1.1,2.4))
-	# Flame lobes push through the cooler smoke, then burn out before the smoke settles.
-	for i in 13:
-		var dir := Vector3(_rng.randf_range(-1,1), _rng.randf_range(-0.5,1.2), _rng.randf_range(-1,1)).normalized()
-		if dir.dot(normal) < 0: dir = dir.bounce(normal)
-		puff(center + dir * 0.21, dir * size * _rng.randf_range(2.5,6.5), Color(1.0,0.42,0.09,0.88), 0.36, 1.65 * size, _rng.randf_range(0.22,0.52), 3)
+	var airburst := normal.is_zero_approx()
+	var n := normal.normalized()
+	var center := at + n * 0.14
+	var spread := size * 1.75
+	flash(center, Color("ff7224"), 8.5 * spread, minf(15.0, 12.5 * size), 0.52)
+	flash(center + n * 0.34, Color("ffddb0"), 5.4 * spread, 8.0, 0.14)
+	# Distribute the lobes around the contact plane, or all around an airburst.
+	var frame := Basis.IDENTITY if airburst else Basis(Quaternion(Vector3.UP, n))
+	var phase := _rng.randf() * TAU
+	# Fifteen pairs and seven interior pockets keep the original 37-puff budget.
+	for i in 15:
+		var angle := phase + TAU * (i + _rng.randf()) / 15.0
+		var side := frame * Vector3(cos(angle), 0.0, sin(angle))
+		var lift := _rng.randf_range(-1.0 if airburst else 0.05, 1.0)
+		var dir := side * sqrt(1.0 - lift * lift) + frame.y * lift
+		var speed := _rng.randf_range(2.6, 6.6) * spread
+		var origin := center + dir * (0.2 * spread)
+		# A slower, curling wake stays behind each tongue as the fire burns off.
+		var curl := side.cross(frame.y) * _rng.randf_range(-1.4, 1.4) * spread
+		var wake := dir * speed * 0.7 + curl + Vector3.UP * 0.75
+		puff(origin, wake, Color(0.14, 0.105, 0.09, 0.49), 0.24 * spread,
+			_rng.randf_range(1.55, 2.55) * spread, _rng.randf_range(1.25, 2.4))
+		if i % 2 == 1:
+			puff(center, wake * 0.55, Color(0.26, 0.19, 0.15, 0.37), 0.28 * spread,
+				1.65 * spread, _rng.randf_range(1.1, 1.85))
+		var flame := Color(1.0, 0.24, 0.035, 0.74).lerp(Color(1.0, 0.64, 0.16, 0.88), _rng.randf())
+		puff(origin, dir * speed - curl * 0.35, flame, 0.34 * spread,
+			_rng.randf_range(1.35, 2.0) * spread, _rng.randf_range(0.24, 0.52), 3)
 
 func _process(dt: float) -> void:
 	_time += dt

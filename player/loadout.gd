@@ -166,8 +166,8 @@ func intercept(at: Vector3) -> void:
 		_intercept = 0.18
 
 func _blast(at: Vector3, radius: float, amount: int, tint: Color, shatter := false) -> void:
-	_run.fx.ring_fx(at, radius, tint)
-	_run.air.flash(at, tint, radius * 1.25, 6.5, 0.34)
+	_run.fx.energy_burst(at, radius * 0.83, tint)
+	_run.air.flash(at, tint, radius * 1.48, 7.8, 0.45)
 	for foe in _run.enemies.duplicate():
 		var pos := _point(foe)
 		if pos.distance_to(at) > radius or not _run._trace(at, pos, 1).is_empty(): continue
@@ -209,6 +209,7 @@ func _cast(dir: Vector3, amount: int, intensity := 1.0) -> void:
 		var seed = _run.fields.seed_on_line(eye, end)
 		if seed:
 			_run.fx.arc_fx(origin, seed.position, COLORS[slot])
+			_run.air.ribbon(origin, seed.position, COLORS[slot], 1.3)
 			_run.fields.detonate(seed, true)
 			return
 		_run.fx.arc_fx(origin, end, COLORS[slot])
@@ -219,7 +220,7 @@ func _cast(dir: Vector3, amount: int, intensity := 1.0) -> void:
 	else:
 		_run.fx.ray_fx(origin, end, COLORS[slot], intensity)
 	_run.air.flash(end - dir * 0.22, COLORS[slot], 2.8, 2.75, 0.145)
-	if slot != VECTOR: _run.air.ribbon(origin, end, COLORS[slot], 0.63)
+	_run.air.ribbon(origin, end, COLORS[slot], 0.48 if slot == VECTOR else 0.81)
 	var foe = result.get("collider")
 	if foe == null: return
 	if not foe.has_method("take_hit"):
@@ -251,6 +252,7 @@ func _phase_rail() -> void:
 		query.exclude = excluded
 		_hit(foe, contact.position, direction, 128 + roundi(128 * _heat), 4.0)
 	_run.fx.ray_fx(_run.pilot.pulse_origin(), end, COLORS[VECTOR], 2.4)
+	_run.fx.energy_burst(end - direction * 0.18, 1.35 + 1.1 * _heat, COLORS[VECTOR])
 	_run.air.ribbon(start, end, COLORS[VECTOR], 1.5 + _heat)
 	_run.air.flash(end - direction * 0.2, COLORS[VECTOR], 5.5, 5.0, 0.22)
 	_heat = 0.0
@@ -352,7 +354,7 @@ func primary() -> void:
 			_run._notify("SUIT RESTORED  /  BIOSCAN ACTIVE")
 		SHARDSTORM:
 			var eye: Vector3 = _run.pilot.camera.global_position
-			_run.fields.scatter(eye + aim * 0.21, aim, 0.29, 12)
+			_run.fields.scatter(eye + aim * 0.21, aim, 0.29, 5)
 			_run.air.discharge(_run.pilot.pulse_origin(), aim, 1.0)
 			_run.audio.cue("shards")
 		TRIPLINE:

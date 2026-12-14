@@ -6,6 +6,7 @@ func _initialize() -> void:
 
 func _capture() -> void:
 	var game := preload("res://main.tscn").instantiate()
+	game.session_only = true
 	root.add_child(game)
 	# Captures must keep simulating if the desktop user changes focused apps.
 	root.focus_exited.disconnect(game._lost_focus)
@@ -74,14 +75,17 @@ func _capture() -> void:
 	tab.pressed = true
 	Input.parse_input_event(tab)
 	await _frame("route_map")
-	tab.pressed = false
-	Input.parse_input_event(tab)
 	game.run.pilot.position = Vector3(0, 0, -105.5)
 	game.run.pilot.camera.rotation = Vector3(0.08,0,0)
+	await _frame("bridge_map")
+	tab.pressed = false
+	Input.parse_input_event(tab)
 	await _frame("abyss")
-	game.run.pilot.position = Vector3(0, -4, -130)
+	game.run.pilot.position = Vector3(0.94, -4, -130)
 	game.run.pilot.camera.rotation = Vector3(-0.22,0.55,0)
 	await _frame("causeway")
+	for enemy in game.run.enemies.duplicate():
+		enemy.take_hit(999)
 	game.run.pilot.position = Vector3(0, -8, -155.5)
 	game.run.pilot.camera.rotation = Vector3.ZERO
 	await _frame("seal")

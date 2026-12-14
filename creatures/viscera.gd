@@ -99,21 +99,25 @@ func mist(at: Vector3, direction: Vector3) -> void:
 	set_physics_process(true)
 
 
+func pool(at: Vector3, kind: int) -> void:
+	var hit := _floor_at(at + Vector3.UP * 0.15)
+	if hit.is_empty(): return
+	_stain(_surface(hit), 0.42 if kind == 1 else 0.62, 0.0)
+	set_physics_process(true)
+
+
 func rupture(feet: Vector3, kind: int) -> void:
 	var height := HEIGHT[kind]
 	var chest := feet + Vector3.UP * height * (0.69 if kind == 2 else 0.56)
 	var mass := 0.78 if kind == 1 else (1.16 if kind == 2 else 1.0)
-	# Uneven jets break up the silhouette rather than forming an expanding ring.
-	for i in 9:
+	# Keep the silhouette readable while the body buckles and falls.
+	for i in 3:
 		var source := chest + Vector3.UP * _rng.randf_range(-0.29, 0.21) * height
 		var jet := _radial(1.1, 4.2) + Vector3.UP * _rng.randf_range(-1.8, 3.8)
 		for j in 7:
 			_drop(source, jet + _radial(0.2, 1.7) + Vector3.UP * _rng.randf_range(-1.5, 1.5))
-		var radius := _rng.randf_range(0.095, 0.155) if i < 3 else _rng.randf_range(0.04, 0.09)
+		var radius := _rng.randf_range(0.021, 0.064)
 		_shred(source, jet.slide(Vector3.UP) * _rng.randf_range(0.14, 0.4), radius * mass)
-	var floor_hit := _floor_at(chest)
-	if not floor_hit.is_empty():
-		_stain(_surface(floor_hit), _rng.randf_range(0.48, 0.64) * mass, 0.17)
 	set_physics_process(true)
 
 

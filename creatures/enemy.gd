@@ -1,6 +1,6 @@
 extends CharacterBody3D
 
-signal fallen(at: Vector3)
+signal fallen(at: Vector3, skin: Node3D, impulse: Vector3)
 signal harm(amount: int)
 signal orb(origin: Vector3, direction: Vector3)
 signal sound(id: String, at: Vector3)
@@ -62,14 +62,16 @@ func setup(type: int, target: CharacterBody3D) -> void:
 	_face(_target.global_position - global_position)
 
 
-func take_hit(amount: int) -> void:
+func take_hit(amount: int, impulse := Vector3.ZERO) -> void:
 	if _hp <= 0 or amount <= 0:
 		return
 	_hp -= amount
 	stir_after = 0.0
 	_hurt = 1.0
 	if _hp <= 0:
-		fallen.emit(global_position)
+		collision_layer = 0
+		collision_mask = 0
+		fallen.emit(global_position, _skin, impulse)
 		queue_free()
 
 

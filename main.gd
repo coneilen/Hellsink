@@ -5,6 +5,8 @@ const Overlay = preload("res://ui/overlay.gd")
 const Automap = preload("res://ui/automap.gd")
 const CONFIG := "user://hellsink.cfg"
 const QUALITY := ["Performance", "High", "Ultra"]
+# One real submission per new material family while the title covers the view.
+const DESCENT_VIEWS := [Vector3(0, 1.62, -34), Vector3(0, 1.62, -52), Vector3(0, 1.62, -80), Vector3(0, 1.62, -106)]
 
 var run: Run
 var menu_camera := Camera3D.new()
@@ -59,7 +61,7 @@ func _ready() -> void:
 		run.preview_hall(true)
 		menu_camera.position = Vector3(0, 1.65, -8.2)
 		menu_camera.look_at(Vector3(0, 2.7, -18))
-		_prime_frames = 5
+		_prime_frames = 5 + DESCENT_VIEWS.size()
 		RenderingServer.frame_post_draw.connect(_primed_frame)
 		print("HELLSINK / ", RenderingServer.get_current_rendering_driver_name(), " / ", RenderingServer.get_video_adapter_name())
 
@@ -67,11 +69,17 @@ func _primed_frame() -> void:
 	_prime_frames -= 1
 	if _prime_frames == 0:
 		_end_preview()
+	elif _prime_frames <= DESCENT_VIEWS.size():
+		var index := DESCENT_VIEWS.size() - _prime_frames
+		run.facility.rooms[2 + index].show()
+		menu_camera.position = DESCENT_VIEWS[index]
+		menu_camera.rotation = Vector3.ZERO
 
 func _end_preview() -> void:
 	_prime_frames = 0
 	RenderingServer.frame_post_draw.disconnect(_primed_frame)
 	run.preview_hall(false)
+	run.facility.show_rooms(mode == "title")
 	_curtain.hide()
 
 func _new_run(restore := false) -> void:
@@ -149,8 +157,8 @@ func _process(_dt: float) -> void:
 		map.refresh(run)
 	if mode == "title" and _prime_frames == 0:
 		var t := Time.get_ticks_msec() * 0.00022
-		menu_camera.position = Vector3(-2.8 + sin(t), 2.2 + 0.24 * cos(t), -44.0)
-		menu_camera.look_at(Vector3(-8.5, 6.4, -62.0))
+		menu_camera.position = Run.Facility.OFFSET + Vector3(-2.8 + sin(t), 2.2 + 0.24 * cos(t), -44.0)
+		menu_camera.look_at(Run.Facility.OFFSET + Vector3(-8.5, 6.4, -62.0))
 	hud.update_view({
 		"mode": mode, "health": run.health, "armor": run.armor, "dash": run.pilot.dash_ready,
 		"burst": 1.0 - run.burst_cd / Run.BURST_CD, "shift": 1.0 - run.shift_cd / Run.SHIFT_CD,

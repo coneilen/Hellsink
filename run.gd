@@ -8,6 +8,7 @@ const Pilot = preload("res://player/pilot.gd")
 const Enemy = preload("res://creatures/enemy.gd")
 const Effects = preload("res://player/effects.gd")
 const Viscera = preload("res://creatures/viscera.gd")
+const Remains = preload("res://creatures/collapse.gd")
 const Audio = preload("res://audio/sound.gd")
 const BURST_CD := 3.2
 const SHIFT_CD := 12.0
@@ -15,7 +16,9 @@ const WAVES := [
 	[Vector3(0,0,-15), Vector3(-6,1,-21), Vector3(5,0,-24)],
 	[Vector3(3,1,-10), Vector3(3,0,-21), Vector3(1,2,-26), Vector3(-8,0,-25)],
 	[Vector3(-8,0,-39), Vector3(3,1,-45), Vector3(10,1,-48), Vector3(-2,2,-53), Vector3(7,0,-55)],
-	[Vector3(0,2,-58), Vector3(7,2,-37), Vector3(-9,1,-54), Vector3(8,1,-56), Vector3(-3,0,-39), Vector3(4,0,-50)]
+	[Vector3(0,2,-58), Vector3(7,2,-37), Vector3(-9,1,-54), Vector3(8,1,-56), Vector3(-3,0,-39), Vector3(4,0,-50)],
+	[Vector3(3,1,-66)],
+	[Vector3(-3,0,-57)]
 ]
 
 var facility := Facility.new()
@@ -52,6 +55,17 @@ var warning_stage := 0
 var echo_left := 0.0
 var echo_pos := Vector3.ZERO
 var rupture_delay := 0.0
+var _deepest := 0.0
+var _depth_cues := {
+	36.0: ["vent", Vector3(-1, 2, -39)],
+	47.0: ["specimen", Vector3(-3.9, 1.2, -60)],
+	62.0: ["scratch", Vector3(6.0, 2, -67)],
+	82.0: ["cave_in", Vector3(-2.4, 2.5, -86)],
+	96.0: ["breath", Vector3(1.0, 1.7, -94)],
+	108.0: ["knell", Vector3(6, -6, -119)],
+	132.0: ["bell", Vector3.INF],
+	149.0: ["shriek", Vector3(2, -5, -165)],
+}
 
 func _ready() -> void:
 	process_mode = PROCESS_MODE_PAUSABLE
@@ -85,26 +99,39 @@ func resume_checkpoint(state: Dictionary) -> void:
 	for enemy in _waiting:
 		enemy.queue_free()
 	_waiting.clear()
-	phase = 5
+	# Previous releases saved only after the reactor. They now resume at
+	# maintenance rather than skipping the investigation and the two lab kills.
+	var deep: bool = state.get("place", "service") == "breach"
+	phase = 11 if deep else 6
 	secrets = state.secrets
 	kills = state.kills
 	elapsed = state.time
 	health = maxi(75, state.health)
 	armor = maxi(25, state.armor)
 	for item in facility.collectibles.duplicate():
-		if item.get_meta("anchor").z > -30:
+		if item.get_meta("anchor").z > (-158 if deep else -30):
 			facility.collectibles.erase(item)
 			item.queue_free()
-	pilot.position = Vector3(0, 0.05, -32)
-	facility.beyond_checkpoint = true
+	pilot.position = Vector3(0, -7.95, -160) if deep else Vector3(0, 0.05, -32)
+	facility.first_room = 6 if deep else 2
+	facility.open_count = 4 if deep else 2
+	_deepest = -pilot.position.z
+	facility.follow(pilot.position.z)
 	facility.show_rooms(false)
 	_update_route(false)
-	_notify("CHECKPOINT  /  THE BREACH")
+	_notify("CHECKPOINT  /  THE BREACH" if deep else "CHECKPOINT  /  MAINTENANCE")
+
+func _checkpoint(place: String) -> void:
+	checkpoint_reached.emit({"time": elapsed, "kills": kills, "secrets": secrets, "health": health, "armor": armor, "place": place})
+	_notify("CHECKPOINT  /  THE BREACH" if place == "breach" else "CHECKPOINT  /  MAINTENANCE")
 
 func _physics_process(dt: float) -> void:
 	if not active:
 		return
 	elapsed += dt
+	facility.follow(pilot.position.z)
+	audio.set_depth(pilot.position.z)
+	pilot.dread = clampf(smoothstep(30, 158, -pilot.position.z) * 0.78 + (100-health)*0.003 + (0.2 if not enemies.is_empty() else 0.0), 0, 1)
 	toast_left -= dt
 	hurt = maxf(0, hurt - dt * 2.3)
 	hit = maxf(0, hit - dt * 6)
@@ -136,6 +163,13 @@ func _notify(text: String) -> void:
 	toast_left = 2.4
 
 func _haunt(dt: float) -> void:
+	var depth := -pilot.position.z
+	if depth > _deepest:
+		for threshold: float in _depth_cues:
+			if _deepest < threshold and threshold <= depth:
+				var cue: Array = _depth_cues[threshold]
+				audio.cue(cue[0], cue[1])
+		_deepest = depth
 	# Spatial triggers, not a cutscene: a sprint still gets the door open on time.
 	if phase == 0:
 		if warning_stage == 0 and (elapsed > 1.8 or pilot.position.z < 2.75):
@@ -161,7 +195,7 @@ func _near(at: Vector3, radius := 2.6) -> bool:
 
 func _open(index: int) -> void:
 	facility.open_gate(index)
-	audio.cue("door", Vector3(0, 1, Facility.GATES[index]))
+	audio.cue("knell" if index >= 3 else "door", facility.locks[index].global_position)
 
 func interact() -> void:
 	_update_route(true)
@@ -174,6 +208,7 @@ func _update_route(use: bool) -> void:
 			if _near(Vector3(0, 0, -6)):
 				prompt = "[E]   CYCLE AIRLOCK"
 				if use:
+					pilot.reach()
 					audio.cue("scratch", Vector3(5, 1, -13))
 					phase = 1
 					_open(0)
@@ -194,6 +229,7 @@ func _update_route(use: bool) -> void:
 			if _near(Facility.BREAKER):
 				prompt = "[E]   RESTORE BREAKER A"
 				if use:
+					pilot.reach()
 					audio.cue("switch")
 					_notify("POWER RESTORED  /  ASCEND THE EAST RAMP")
 					facility.set_circuit(1)
@@ -204,6 +240,7 @@ func _update_route(use: bool) -> void:
 			if _near(Facility.RELAY):
 				prompt = "[E]   SYNC RELAY B"
 				if use:
+					pilot.reach()
 					audio.cue("switch")
 					_notify("RELAY ONLINE")
 					facility.set_circuit(2)
@@ -212,44 +249,83 @@ func _update_route(use: bool) -> void:
 			objective = "Clear processing  /  %d left" % enemies.size()
 			if enemies.is_empty():
 				_open(1)
-				audio.cue("shriek", Vector3(-3, 4, -37))
-				_notify("BREACH OPEN  /  BENEATH CATWALK")
+				_notify("SERVICE ACCESS  /  BENEATH CATWALK")
 				phase = 5
 		5:
-			objective = "Enter the breach  /  Lower gate"
+			objective = "Enter maintenance beneath the catwalk"
 			if pilot.position.z < -33:
-				checkpoint_reached.emit({"time": elapsed, "kills": kills, "secrets": secrets, "health": health, "armor": armor})
-				_notify("CHECKPOINT  /  THE BREACH")
-				_spawn(2)
+				_checkpoint("service")
 				phase = 6
 		6:
+			objective = "Follow the ducts to specimen receiving"
+			if pilot.position.z < -51.0:
+				facility.lab_power()
+				_spawn(4)
+				enemies.back().stir_after = 2.0
+				phase = 7
+		7:
+			objective = "Release isolation  /  West lab"
+			if _near(Facility.ISOLATOR):
+				prompt = "[E]   RELEASE ISOLATION"
+				if use:
+					pilot.reach()
+					audio.cue("trip", Facility.ISOLATOR)
+					facility.set_circuit(3)
+					_spawn(5)
+					phase = 8
+		8:
+			objective = "Contain the escape  /  %d left" % enemies.size()
+			if enemies.is_empty():
+				_open(2)
+				_notify("QUARANTINE LIFTED")
+				phase = 9
+		9:
+			objective = "Find a path through the cave-in"
+			if pilot.position.z < -104:
+				phase = 10
+		10:
+			objective = "Cross the suspended causeway"
+			if _near(Vector3(0,-8,-158), 3.4):
+				prompt = "[E]   SOUND THE MOURNING BELL"
+				if use:
+					pilot.pulse(true)
+					audio.cue("bell")
+					_open(3)
+					phase = 11
+		11:
+			objective = "Step beyond the seal"
+			if pilot.position.z < -161:
+				_checkpoint("breach")
+				_spawn(2)
+				phase = 12
+		12:
 			objective = "Survive the breach"
 			if enemies.is_empty():
 				# Let the score fall silent before anything moves again.
-				audio.cue("scratch", Vector3(-6, 3, -51))
+				audio.cue("scratch", Facility.OFFSET + Vector3(-6, 3, -51))
 				echo_pos = pilot.position + pilot.basis.z * 2.4 + Vector3.UP
 				echo_left = 1.55
 				rupture_delay = 2.85
-				phase = 7
-		7:
+				phase = 13
+		13:
 			if rupture_delay > 0:
 				objective = "Listen"
 				return
 			objective = "Seal the rupture  /  %d left" % enemies.size()
 			if enemies.is_empty():
-				_open(2)
-				phase = 8
-		8:
+				_open(4)
+				phase = 14
+		14:
 			objective = "Extract beneath the eclipse"
-			if _near(Vector3(0, 0, -62)):
+			if _near(Facility.OFFSET + Vector3(0, 0, -62)):
 				prompt = "[E]   EXTRACT"
 				if use:
 					_end(true)
 
-func _make_enemy(entry: Vector3) -> Enemy:
+func _make_enemy(entry: Vector3, offset := Vector3.ZERO) -> Enemy:
 	# Each entry encodes (x, archetype, z); all spawn on the lower deck.
 	var enemy := Enemy.new()
-	enemy.position = Vector3(entry.x, 0.05, entry.z)
+	enemy.position = offset + Vector3(entry.x, 0.05, entry.z)
 	add_child(enemy)
 	enemy.setup(int(entry.y), pilot)
 	enemy.harm.connect(_damage)
@@ -259,20 +335,29 @@ func _make_enemy(entry: Vector3) -> Enemy:
 	return enemy
 
 func _spawn(index: int) -> void:
-	audio.set_intensity(true)
+	audio.set_intensity(index != 4)
+	var offset := Facility.OFFSET if index in [2,3] else Vector3.ZERO
 	for entry: Vector3 in WAVES[index]:
-		var enemy := _make_enemy(entry)
+		var enemy := _make_enemy(entry, offset)
 		enemies.append(enemy)
-		if index == 1 or index == 3:
+		if index == 3:
 			fx.rift(enemy.position)
 
-func _fallen(at: Vector3, enemy: Enemy) -> void:
+func _fallen(at: Vector3, skin: Node3D, impulse: Vector3, enemy: Enemy) -> void:
 	enemies.erase(enemy)
 	kills += 1
+	var remains := Remains.new()
+	add_child(remains)
+	remains.landed.connect(_landed, CONNECT_ONE_SHOT)
+	remains.begin(skin, enemy.kind, enemy.velocity, impulse)
 	viscera.rupture(at, enemy.kind)
 	audio.cue("fall", at)
 	if enemies.is_empty():
 		audio.set_intensity(false)
+
+func _landed(at: Vector3, kind: int) -> void:
+	audio.cue("body_drop", at)
+	viscera.pool(at, kind)
 
 func _damage(amount: int) -> void:
 	if not active or invincible > 0:
@@ -282,6 +367,7 @@ func _damage(amount: int) -> void:
 	armor -= absorbed
 	health = maxi(0, health - amount + absorbed)
 	hurt = 1
+	pilot.flinch()
 	audio.cue("hurt")
 	if health <= 0:
 		_end(false)
@@ -327,7 +413,7 @@ func pulse() -> void:
 	if not result.is_empty():
 		end = result.position
 		if result.collider is Enemy:
-			result.collider.take_hit(22)
+			result.collider.take_hit(22, eye.direction_to(end) * 2.25)
 			if not result.collider.is_queued_for_deletion():
 				viscera.mist(end, eye.direction_to(end))
 			hit = 1.0
@@ -347,7 +433,7 @@ func burst() -> void:
 		var at := enemy.global_position + Vector3.UP
 		if center.distance_to(at) <= 7.0 and _trace(center, at, 1).is_empty():
 			fx.beam(center, at, true)
-			enemy.take_hit(88)
+			enemy.take_hit(88, center.direction_to(at) * 4.65 + Vector3.UP * 1.3)
 			if not enemy.is_queued_for_deletion():
 				viscera.mist(at, center.direction_to(at))
 			hit = 1.0

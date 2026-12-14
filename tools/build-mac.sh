@@ -22,7 +22,7 @@ run_checked() {
 }
 
 run_checked import --import
-run_checked mission --script res://tests/mission.gd --fixed-fps 90 --quit-after 1200
+run_checked mission --script res://tests/mission.gd --fixed-fps 90 --quit-after 5200
 grep -Eq '^Dead Shift: [0-9]+ defeated, 0 failures' builds/mission.log
 run_checked release --export-release 'Apple Silicon' "$app"
 exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")

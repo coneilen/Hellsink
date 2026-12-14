@@ -46,12 +46,41 @@ func _test() -> void:
 	run.interact()
 	_check(run.phase == 4 and not _passage_open(-30), "relay needs encounter cleared")
 	_clear_wave()
-	await _ticks(105)
+	await _ticks(235)
 	_check(_passage_open(-30) and run.kills == 7, "processing complete")
+	_check(get_nodes_in_group("remains").size() == 7, "all seven first encounters leave settled bodies")
 	await _visit(Vector3(0, 0, -34))
-	_check(not saved.is_empty() and run.phase == 6, "checkpoint reached")
+	_check(saved.get("place") == "service" and run.phase == 6, "maintenance checkpoint reached")
 	run._damage(999)
 	_check(run.health == 0 and not run.active, "death ends run")
+	run.queue_free()
+	await process_frame
+	run = Run.new()
+	root.add_child(run)
+	run.checkpoint_reached.connect(func(state: Dictionary) -> void: saved = state)
+	run.finished.connect(func(result: bool) -> void: won = result)
+	run.resume_checkpoint(saved)
+	run.active = true
+	await _ticks(2)
+	_check(run.health >= 75 and run.secrets == 1 and run.kills == 7, "checkpoint state restored")
+	await _walk_to(Vector2(0, -53))
+	_check(run.phase == 7 and run.enemies.size() == 1, "laboratory encounter")
+	_clear_wave()
+	await _walk_to(Vector2(0, -70))
+	await _walk_to(Vector2(-4.7, -70))
+	run.interact()
+	_check(run.phase == 8 and not _passage_open(-78), "quarantine holds during containment")
+	_clear_wave()
+	await _ticks(190)
+	_check(_passage_open(-78) and run.kills == 9, "isolation release")
+	for point in [Vector2(0,-70), Vector2(0,-79), Vector2(1.9,-82), Vector2(1.9,-89), Vector2(-1.9,-93), Vector2(-1.9,-100), Vector2(0,-103), Vector2(0,-111), Vector2(0,-131), Vector2(0,-156)]:
+		await _walk_to(point)
+	_check(run.phase == 10 and absf(run.pilot.position.y + 8) < 0.1, "crossed both cave-ins and descended 8m")
+	_check(get_nodes_in_group("remains").size() == 2, "lab corpses persist during crossing")
+	run.interact()
+	await _ticks(105)
+	await _walk_to(Vector2(0, -162))
+	_check(saved.get("place") == "breach" and run.phase == 12, "deep checkpoint reached")
 	run.queue_free()
 	await process_frame
 	run = Run.new()
@@ -59,21 +88,21 @@ func _test() -> void:
 	run.finished.connect(func(result: bool) -> void: won = result)
 	run.resume_checkpoint(saved)
 	run.active = true
-	await _ticks(2)
-	_check(run.health >= 75 and run.secrets == 1 and run.kills == 7, "checkpoint state restored")
-	await _visit(Vector3(0, 0, -35))
+	await _ticks(4)
+	_check(run.pilot.position.y < -7.9 and run.kills == 9, "restore beneath the bridge")
+	await _visit(Vector3(0, -8, -163))
 	_check(run.enemies.size() == 5, "breach first wave")
 	_clear_wave()
 	await _ticks(3)
-	_check(run.enemies.is_empty() and not _passage_open(-62), "false calm keeps extraction locked")
+	_check(run.enemies.is_empty() and not _passage_open(-190), "false calm keeps extraction locked")
 	await _ticks(260)
 	_check(run.enemies.size() == 6, "breach second wave")
-	run._orb(Vector3(0, 1, -38), Vector3.BACK)
+	run._orb(Vector3(0, -7, -166), Vector3.BACK)
 	await _ticks(45)
 	_check(run.hurt > 0, "orb contact")
 	_clear_wave()
 	await _ticks(105)
-	await _visit(Vector3(0, 0, -61))
+	await _visit(Vector3(0, -8, -189))
 	run.interact()
 	_check(won and run.kills == run.total, "extraction")
 	print("Dead Shift: ", run.kills, " defeated, ", failures, " failures")
@@ -94,7 +123,24 @@ func _visit(at: Vector3) -> void:
 	await _ticks(7)
 
 func _passage_open(z: float) -> bool:
-	return run._trace(Vector3(0, 1, z + 1), Vector3(0, 1, z - 1), 1).is_empty()
+	var y := -7 if z <= -158 else 1
+	return run._trace(Vector3(0, y, z + 1), Vector3(0, y, z - 1), 1).is_empty()
+
+func _walk_to(target: Vector2) -> void:
+	# Drive the real capsule through the level, including collision and floor snap.
+	var pilot := run.pilot
+	pilot.set_physics_process(false)
+	for frame in 500:
+		await physics_frame
+		var diff := target - Vector2(pilot.position.x, pilot.position.z)
+		if diff.length() < 0.11: break
+		var motion := Vector3(diff.x, 0, diff.y).normalized() * pilot.SPEED
+		pilot.velocity = motion + Vector3.DOWN * 0.5
+		pilot.move_and_slide()
+	_check(target.distance_to(Vector2(pilot.position.x, pilot.position.z)) < 0.2, "route blocked at %s en route to %s" % [pilot.position, target])
+	pilot.velocity = Vector3.ZERO
+	pilot.set_physics_process(true)
+	await _ticks(3)
 
 func _clear_wave() -> void:
 	for enemy in run.enemies.duplicate():

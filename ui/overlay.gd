@@ -140,7 +140,7 @@ func _menu(mode: String) -> void:
 		_text("DEAD SHIFT", origin + Vector2(67, 484), 43, SIGNAL, 440, HORIZONTAL_ALIGNMENT_LEFT, true)
 		_action(origin + Vector2(0, 613), "START SHIFT", "ENTER  /  CLICK")
 		if _view.get("checkpoint", false):
-			_text("[ C ]    CONTINUE FROM THE BREACH", origin + Vector2(0, 747), 22, PAPER)
+			_text("[ C ]    CONTINUE FROM CHECKPOINT", origin + Vector2(0, 747), 22, PAPER)
 		_controls(origin + Vector2(0, 808))
 	else:
 		var paused: bool = mode == "pause"

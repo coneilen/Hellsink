@@ -1,6 +1,6 @@
 # HELLSINK · Dead Shift
 
-An original first-person action game for Apple Silicon, built with Godot 4.8, GDScript and the Forward+ Metal renderer. The first playable mission starts at the processing airlock. Restore the two power circuits, reach the breach, and extract beneath the eclipse.
+An original first-person horror game for Apple Silicon, built with Godot 4.8, GDScript and the Forward+ Metal renderer. Restore power in Processing, follow the service duct into the abandoned laboratories, lift quarantine, and find the source of the sound beneath the facility.
 
 ![The suspended reactor in Processing](docs/processing.jpg)
 
@@ -8,7 +8,23 @@ An original first-person action game for Apple Silicon, built with Godot 4.8, GD
 | --- | --- |
 | ![Arrival airlock](docs/airlock.jpg) | ![The breach](docs/eclipse.jpg) |
 
-### Dead Shift 0.3 · Bestiary
+### Dead Shift 0.4 · The Descent
+
+| Maintenance | Preservation |
+| --- | --- |
+| ![Service duct](docs/maintenance.jpg) | ![Abandoned specimen lab](docs/laboratory.jpg) |
+| **The cave-in** | **The causeway** |
+| ![Collapsed passage](docs/cave_in.jpg) | ![Suspended causeway](docs/abyss.jpg) |
+
+The 196 m route moves through seven spaces. After the laboratory, follow the open sides of the two rubble piles. Cross the bridge and sound the Mourning Bell at the stone seal that bears the same mark. Hold **Tab** to see the way ahead. The machinery gives way to a choir as you descend; the bell's ember and your breathing respond to depth and danger.
+
+The survivor wears a work jacket and carries the bell in both hands. Look down to see foot placement. The load shifts with each stride and settles after a jump or dash. The creatures' brows, lids, cheeks and jaws deform as they move. Their bodies buckle, fall against the surrounding floor and walls, then remain in the level until you restart or reload a checkpoint.
+
+| After the encounter | Sounding the bell |
+| --- | --- |
+| ![The reactor floor after the encounter](docs/remains.jpg) | ![The seal at the end of the crossing](docs/seal.jpg) |
+
+### Bestiary
 
 ![Hollow, Skitter and Cantor in the processing hall](docs/bestiary.jpg)
 
@@ -33,7 +49,7 @@ Launch `builds/HELLSINK.app` from a local build, or import `project.godot` in Go
 | Tactical map (hold) | Tab | Back |
 | Pause | Esc | Start |
 
-In the pause menu: **F** cycles Performance, High and Ultra, **− / +** adjusts mouse sensitivity, **R** restarts the mission, and **Q** exits. Crossing into the breach saves a checkpoint. Use **C** on the title screen to continue it. Starting a new shift clears it. Settings and checkpoint data live in Godot's `user://hellsink.cfg`.
+In the pause menu: **F** cycles Performance, High and Ultra, **− / +** adjusts mouse sensitivity, **R** restarts the mission, and **Q** exits. Maintenance and the breach each save a checkpoint. Use **C** on the title screen to continue from the latest one. Starting a new shift clears it. Earlier versions' saves resume at maintenance. Settings and checkpoint data live in Godot's `user://hellsink.cfg`.
 
 ## Build and verify
 
@@ -48,7 +64,7 @@ mkdir -p builds
 "$GODOT" --headless --export-release 'Apple Silicon' builds/HELLSINK.app
 ```
 
-`tests/mission.gd` exercises the live scene tree, physics, gates, combat events and checkpoint restore. It moves the player between test locations and clears waves programmatically. `tests/frames.gd` requires a graphical session and saves Metal-rendered PNGs under `builds/`. Build output is ignored by Git.
+`tests/mission.gd` exercises the live scene tree, gates, corpse settling and both checkpoint restores. It moves directly between arena test locations, walks the actual capsule through the extended route and clears waves programmatically. `tests/frames.gd` requires a graphical session and saves Metal-rendered PNGs under `builds/`. Build output is ignored by Git.
 
 Run `"$GODOT" --script tests/airlock.gd --quit-after 750` in a graphical session to check the first door. It holds W, sends E, measures wall-clock time between rendered frames and checks that the player crosses into the active encounter. Keep the window focused; omit `--fixed-fps` and `--headless`. To test an exported pack, use `"$GODOT" --main-pack "$PWD/builds/HELLSINK.app/Contents/Resources/HELLSINK.pck" --script "$PWD/tests/airlock.gd" --quit-after 750`.
 

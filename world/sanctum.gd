@@ -13,11 +13,12 @@ uniform vec4 tint : source_color;
 uniform float metal;
 uniform float finish;
 uniform bool paving;
+uniform vec3 chamber;
 varying vec3 pos;
 varying vec3 axis;
 
 void vertex() {
-    pos = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
+    pos = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz - chamber;
     axis = abs(MODEL_NORMAL_MATRIX * NORMAL);
 }
 
@@ -114,12 +115,13 @@ const ASH := """
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
 varying float heat;
+uniform float floor_y;
 
 void vertex() {
     float id = float(INSTANCE_ID);
     float t = TIME*(0.35+0.34*fract(id*0.772));
     vec3 p = MODEL_MATRIX[3].xyz;
-    p.y = 0.25 + mod(p.y+t*0.33,12.6);
+    p.y = floor_y + 0.25 + mod(p.y-floor_y+t*0.33,12.6);
     p.xz += vec2(sin(t+id),cos(t*0.62+id))*0.43;
     heat = (0.64+0.36*sin(id+t*3.1))*smoothstep(0.25,1.2,p.y)*(1.0-smoothstep(11.1,12.8,p.y));
     vec2 extent = vec2(0.018,0.044)*(0.47+fract(id*0.637));
@@ -195,6 +197,7 @@ func _surface(key: String, tint: String, metal: float, finish: float) -> void:
 	mat.set_shader_parameter("metal", metal)
 	mat.set_shader_parameter("finish", finish)
 	mat.set_shader_parameter("paving", key == "paving")
+	mat.set_shader_parameter("chamber", global_position)
 	_palette[key] = mat
 
 
@@ -602,6 +605,7 @@ func _atmosphere() -> void:
 	var sparks := ShaderMaterial.new()
 	sparks.shader = Shader.new()
 	sparks.shader.code = ASH
+	sparks.set_shader_parameter("floor_y", global_position.y)
 	motes.multimesh = flecks
 	motes.material_override = sparks
 	motes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

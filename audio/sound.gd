@@ -2,6 +2,7 @@ extends Node
 
 const RATE := 20000
 const DRONE_RATE := 6000 # The long beds only need low frequencies.
+const BED_RATE := 3000 # Descent layers stay below the monitor's 800 Hz chirp.
 const FLAT_VOICES := 12
 const WORLD_VOICES := 20
 
@@ -15,6 +16,10 @@ var _flat: Array[AudioStreamPlayer] = []
 var _world: Array[AudioStreamPlayer3D] = []
 var _rng := RandomNumberGenerator.new()
 var _room: AudioStreamPlayer
+var _draft: AudioStreamPlayer
+var _clinical: AudioStreamPlayer
+var _abyss: AudioStreamPlayer
+var _choir: AudioStreamPlayer
 var _pressure: AudioStreamPlayer
 var _distant: AudioStreamPlayer
 var _echoes: Array[AudioStreamWAV] = []
@@ -22,6 +27,8 @@ var _silence := 0.0
 var _last_echo := -1
 var _heat := 0.0
 var _target := 0.0
+var _depth := 0.0
+var _target_depth := 0.0
 
 
 func _ready() -> void:
@@ -45,12 +52,21 @@ func _ready() -> void:
 		_world.append(world)
 	_room = _layer(_ambience())
 	_pressure = _layer(_tension())
+	_build_descent()
+	_draft = _layer(_duct_air())
+	_clinical = _layer(_failing_monitor())
+	_abyss = _layer(_resonance())
+	_choir = _layer(_vowels())
 	_distant = _layer(null)
 	_rng.randomize()
 	_silence = _rng.randf_range(6.5, 13.0)
 	_mix_score()
-	_room.play()
-	_pressure.play()
+	for bed: AudioStreamPlayer in [_room, _draft, _clinical, _abyss, _choir, _pressure]:
+		bed.play()
+
+
+func set_depth(z: float) -> void:
+	_target_depth = clampf(-z, 0.0, 190.0)
 
 
 func set_intensity(active: bool) -> void:
@@ -66,23 +82,38 @@ func shutdown() -> void:
 
 
 func _process(delta: float) -> void:
-	if _heat != _target:
+	if _heat != _target or _depth != _target_depth:
 		_heat = move_toward(_heat, _target, delta * (1.35 if _target > _heat else 0.23))
+		_depth = move_toward(_depth, _target_depth, delta * 24.0)
 		_mix_score()
-	# Count the gap from the end of the last sound, independent of either drone.
+	# Count the gap from the end of the last sound, independent of the beds.
 	if not _distant.playing:
 		_silence -= delta * (1.0 + 1.7 * _heat)
 		if _silence <= 0.0:
 			_last_echo = (_last_echo + _rng.randi_range(1, _echoes.size() - 1)) % _echoes.size()
 			_distant.stream = _echoes[_last_echo]
-			_distant.pitch_scale = _rng.randf_range(0.62, 0.96)
-			_distant.volume_db = _rng.randf_range(-20.0, -14.0) + 3.0 * _heat
+			var distance := smoothstep(94.0, 164.0, _depth)
+			_distant.pitch_scale = _rng.randf_range(0.62, 0.96) * (1.0 - 0.32 * distance)
+			_distant.volume_db = _rng.randf_range(-20.0, -14.0) + 3.0 * _heat - 5.0 * distance
 			_distant.play()
 			_silence = _rng.randf_range(12.0, 31.0)
 
 
 func _mix_score() -> void:
-	_room.volume_linear = 0.29 - 0.08 * _heat
+	# Overlapping spatial fades also work in reverse when backing through a gate.
+	var tunnel := smoothstep(24.0, 36.0, _depth)
+	var labs := smoothstep(44.0, 56.0, _depth)
+	var crush := smoothstep(72.0, 84.0, _depth)
+	var cavern := smoothstep(94.0, 114.0, _depth)
+	var sanctum := smoothstep(148.0, 168.0, _depth)
+	var duct := tunnel - labs
+	var ward := labs - crush
+	var space := 1.0 - 0.28 * _heat
+	_room.volume_linear = (0.29 * (1.0 - tunnel) + 0.10 * duct + 0.17 * ward) * space
+	_draft.volume_linear = (0.32 * duct + 0.07 * ward + 0.39 * (crush - cavern)) * space
+	_clinical.volume_linear = 0.25 * ward * space
+	_abyss.volume_linear = (0.09 * crush + 0.24 * cavern - 0.08 * sanctum) * space
+	_choir.volume_linear = (0.075 * cavern + 0.21 * sanctum) * space
 	_pressure.volume_linear = 0.27 * _heat
 
 
@@ -430,6 +461,77 @@ func _build_horror() -> void:
 	_store("shriek", s, -7.5, 0.105)
 
 
+func _build_descent() -> void:
+	# A damper kicks loose, then chatters as the pressure escapes.
+	var s := _buffer(1.46)
+	_metal(s, 196.0, 0.44, 0.29)
+	_noise(s, 2.3, 1.22, 0.26, 0.14, 0.036)
+	_tone(s, 179.0, 0.29, 0.91, 109.0, 0.21, 0.18)
+	_metal(s, 183.0, 0.27, 0.21, 0.39)
+	_metal(s, 183.0, 0.14, 0.14, 0.47)
+	_reflect(s, 0.053, 0.27)
+	_store("vent", s, -8.0, 0.07)
+
+	# A muffled cry and two taps against the inside of the glass.
+	s = _buffer(1.32)
+	_throat(s, 0.61, 104.0, 65.0, 284.0, 0.66)
+	_tone(s, 216.0, 0.5, 0.15, 82.0, 0.011, 0.003, 0.35)
+	_metal(s, 943.0, 0.18, 0.32, 0.35)
+	_metal(s, 943.0, 0.09, 0.29, 0.59)
+	_reflect(s, 0.12, 0.32)
+	_store("specimen", s, -7.0, 0.065)
+
+	s = _buffer(2.15)
+	_noise(s, 2.3, 0.22, 0.64)
+	_noise(s, 3.8, 1.67, 0.068, 0.18)
+	_tone(s, 38.0, 1.37, 1.36, 92.0, 0.051, 0.009, 0.14)
+	for delay: float in [0.062, 0.18, 0.23, 0.36, 0.57, 0.64, 0.95, 1.37]:
+		var weight := 1.0 / (1.0 + 3.0 * delay)
+		_noise(s, 2.3 * weight, 0.19, 0.44, 0.002, delay)
+		_tone(s, _rng.randf_range(71.0, 237.0), weight, 0.21, 142.0, 0.018, 0.001, delay)
+	_reflect(s, 0.152, 0.33)
+	_store("cave_in", s, -5.5, 0.055)
+
+	# Cloth drags first; knees, torso and a smaller settling thump follow.
+	s = _buffer(0.81)
+	_noise(s, 0.69, 0.31, 0.43, 0.042)
+	_tone(s, 99.0, 0.58, 0.14, 93.0, 0.015, 0.005, 0.045)
+	_noise(s, 2.2, 0.39, 0.16, 0.013, 0.17)
+	_tone(s, 52.0, 1.2, 0.38, 87.0, 0.027, 0.009, 0.17)
+	_tone(s, 89.0, 0.39, 0.18, 48.0, 0.021, 0.012, 0.34)
+	_noise(s, 0.83, 0.27, 0.28, 0.021, 0.35)
+	_store("body_drop", s, -7.5, 0.12)
+
+	s = _buffer(0.29)
+	_noise(s, 0.64, 0.16, 0.35, 0.033)
+	_noise(s, 0.37, 0.14, 0.61, 0.052, 0.063)
+	_store("cloth", s, -18.0, 0.17)
+
+	s = _buffer(0.86)
+	var air := _buffer(0.86)
+	_noise(air, 1.42, 0.74, 0.55, 0.083)
+	_noise(air, 0.65, 0.46, 0.37, 0.092, 0.17)
+	_band(s, air, 521.0, 265.0, 2.8)
+	_band(s, air, 1160.0, 418.0, 1.47)
+	_tone(s, 96.0, 0.12, 0.35, 39.0, 0.14, 0.062)
+	_store("pant", s, -12.5, 0.085)
+
+	# The knell strikes low; the relic answers with beating upper partials.
+	s = _buffer(3.63)
+	_metal(s, 73.3, 0.89, 2.72)
+	_tone(s, 36.67, 0.79, 3.13, 6.0, 0.15, 0.11)
+	_reflect(s, 0.351, 0.46)
+	_store("knell", s, -7.0, 0.012)
+
+	s = _buffer(3.94)
+	_tone(s, 293.3, 0.47, 3.1, 0.0, 0.01, 0.023)
+	_tone(s, 294.6, 0.33, 3.3, -6.0, 0.23, 0.28)
+	_tone(s, 702.1, 0.22, 1.7)
+	_tone(s, 146.6, 0.38, 2.96, 4.0, 0.21, 0.47)
+	_reflect(s, 0.271, 0.39)
+	_store("bell", s, -9.0, 0.008)
+
+
 # Separate, unlocated sounds for the building itself. Scripted cues stay local.
 func _build_echoes() -> void:
 	var s := _buffer(3.68)
@@ -476,6 +578,72 @@ func _ambience() -> AudioStreamWAV:
 		left[i] = floor_hum + air + 0.027 * sin(1458.0 * t)
 		right[i] = floor_hum + air + 0.027 * sin(1457.0 * t + 0.6)
 	return _wav(left, DRONE_RATE, right)
+
+
+func _duct_air() -> AudioStreamWAV:
+	var track := _buffer(8.0, BED_RATE)
+	var angle := TAU / track.size()
+	var air := 0.0
+	var slow := 0.0
+	for i in track.size():
+		var t := i * angle
+		air += 0.37 * (_rng.randf_range(-1.0, 1.0) - air)
+		slow += 0.084 * (air - slow)
+		# Fade the noise at the loop seam; the pipe keeps singing through it.
+		var gust := (0.67 + 0.24 * sin(3.0 * t) + 0.09 * sin(7.0 * t)) * sin(0.5 * t)
+		var pipe := sin(1043.0 * t + 12.0 * sin(t) + 3.0 * sin(4.0 * t))
+		track[i] = 0.52 * (air - slow) * gust + (0.034 + 0.046 * gust) * pipe
+	return _wav(track, BED_RATE)
+
+
+func _failing_monitor() -> AudioStreamWAV:
+	var track := _buffer(11.0, BED_RATE)
+	var angle := TAU / track.size()
+	for i in track.size():
+		var t := i * angle
+		var flicker := 0.65 + 0.21 * sin(7.0 * t) + 0.14 * sin(39.0 * t)
+		track[i] = flicker * (0.092 * sin(1100.0 * t) + 0.037 * sin(2201.0 * t))
+	# Two short attempts at a regular pulse, then the oscillator sags and cuts out.
+	for start: float in [0.32, 1.54, 7.13]:
+		var offset := roundi(start * BED_RATE)
+		var failed := start > 7.0
+		var length := roundi((0.61 if failed else 0.16) * BED_RATE)
+		for i in length:
+			var x := float(i) / length
+			var hz := 798.0 - (143.0 * x if failed else 4.0 * x)
+			var env := minf(1.0, x * 18.0) * (1.0 - x)
+			track[offset + i] += 0.065 * env * sin(TAU * hz * i / BED_RATE)
+	return _wav(track, BED_RATE)
+
+
+func _resonance() -> AudioStreamWAV:
+	# A slow 18 Hz swell under audible octaves of the knell.
+	var track := _buffer(12.0, BED_RATE)
+	var angle := TAU / track.size()
+	for i in track.size():
+		var t := i * angle
+		var phase := 220.0 * t + 0.65 * sin(2.0 * t)
+		var swell := 0.72 + 0.28 * sin(t + 0.7 * sin(3.0 * t))
+		var root := 0.11 * sin(phase) + 0.18 * sin(2.0 * phase) + 0.09 * sin(4.0 * phase)
+		track[i] = root * swell + 0.076 * sin(438.0 * t) + 0.045 * sin(883.0 * t)
+	return _wav(track, BED_RATE)
+
+
+func _vowels() -> AudioStreamWAV:
+	# Detuned voices open from a hum into a vowel as the higher partials rise.
+	var left := _buffer(13.0, BED_RATE)
+	var right := _buffer(13.0, BED_RATE)
+	var angle := TAU / left.size()
+	for i in left.size():
+		var t := i * angle
+		var low := 1430.0 * t + 2.1 * sin(3.0 * t)
+		var high := 1905.0 * t + 3.2 * sin(2.0 * t + 0.7)
+		var open := 0.51 + 0.29 * sin(t) + 0.2 * sin(5.0 * t)
+		var bass := 0.105 * sin(low) + open * (0.091 * sin(3.0 * low) + 0.044 * sin(6.0 * low))
+		var alto := 0.084 * sin(high) + open * (0.074 * sin(2.0 * high) + 0.038 * sin(5.0 * high))
+		left[i] = bass + 0.63 * alto + 0.047 * sin(1427.0 * t)
+		right[i] = alto + 0.63 * bass + 0.047 * sin(1909.0 * t)
+	return _wav(left, BED_RATE, right)
 
 
 func _tension() -> AudioStreamWAV:

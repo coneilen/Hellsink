@@ -10,7 +10,7 @@ fi
 
 mkdir -p builds
 touch builds/.gdignore
-app="$PWD/builds/HELLSINK.app"
+app="${HELLSINK_APP:-$PWD/builds/HELLSINK.app}"
 run_checked() {
     local log="builds/$1.log"
     shift

@@ -20,6 +20,7 @@ const CAST_TIME := 0.92
 
 var kind: int
 var slow: float = 1.0
+var stir_after := 0.0
 
 var _skin = preload("res://creatures/skin.gd").new()
 var _target: CharacterBody3D
@@ -65,6 +66,7 @@ func take_hit(amount: int) -> void:
 	if _hp <= 0 or amount <= 0:
 		return
 	_hp -= amount
+	stir_after = 0.0
 	_hurt = 1.0
 	if _hp <= 0:
 		fallen.emit(global_position)
@@ -76,6 +78,11 @@ func _physics_process(delta: float) -> void:
 		return
 	var rate := clampf(slow, 0.0, 1.0)
 	var step := delta * rate
+	if stir_after > 0.0:
+		stir_after -= step
+		if stir_after <= 0.0:
+			sound.emit("breath", global_position + Vector3.UP)
+		return
 	_time += step
 	_hurt = maxf(0.0, _hurt - step * 5.5)
 	_cooldown = maxf(0.0, _cooldown - step)

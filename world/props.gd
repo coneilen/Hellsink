@@ -4,11 +4,11 @@ const RUBBER := Color("111619")
 const IRON := Color("283138")
 const STEEL := Color("48565e")
 const EDGE := Color("84929a")
-const PAINT := Color("eb5916")
-const IVORY := Color("fff1d3")
-const AMBER := Color("ff8a19")
+const PAINT := Color("8e4024")
+const IVORY := Color("c3bb9b")
+const AMBER := Color("fa5316")
 const RED := Color("ff2035")
-const CYAN := Color("29eaff")
+const CYAN := Color("6da89f")
 const GOLD := Color("ffbd26")
 
 # Batch the different finishes into a single opaque surface per moving part.
@@ -30,7 +30,7 @@ void fragment() {
     ALBEDO = COLOR.rgb * (1.0 + grain * 0.14);
     METALLIC = UV.x;
     ROUGHNESS = 0.62 - UV.x * 0.31 + grain * 0.16;
-    EMISSION = COLOR.rgb * UV.y;
+    EMISSION = COLOR.rgb * UV.y * 0.48;
 }
 """
 
@@ -236,7 +236,7 @@ func _caption(parent: Node3D, title: String, at: Vector3, width: float, height: 
 	var size := _font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.font_size)
 	label.pixel_size = minf(width / maxf(1, size.x), height / label.font_size)
 	label.position = at
-	label.modulate = tint * Color(2.0, 2.0, 2.0, 1.0)
+	label.modulate = tint
 	label.outline_size = 0
 	label.shaded = false
 	label.double_sided = false

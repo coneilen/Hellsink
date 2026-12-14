@@ -44,6 +44,10 @@ var invincible := 0.0
 var active := false
 var pulse_requested := false
 var burst_requested := false
+var warning_stage := 0
+var echo_left := 0.0
+var echo_pos := Vector3.ZERO
+var rupture_delay := 0.0
 
 func _ready() -> void:
 	process_mode = PROCESS_MODE_PAUSABLE
@@ -89,7 +93,8 @@ func _physics_process(dt: float) -> void:
 	var speed := 0.24 if slow_time > 0 else 1.0
 	for enemy in enemies:
 		enemy.slow = speed
-	facility.environment.ambient_light_color = Color("65eaff") if slow_time > 0 else Color("9bb3cc")
+	facility.environment.ambient_light_color = Color("72b3bc") if slow_time > 0 else Facility.AMBIENT
+	_haunt(dt)
 	_move_orbs(dt * speed)
 	if not active:
 		return
@@ -105,6 +110,27 @@ func _physics_process(dt: float) -> void:
 func _notify(text: String) -> void:
 	toast = text
 	toast_left = 2.4
+
+func _haunt(dt: float) -> void:
+	# Spatial triggers, not a cutscene: a sprint still gets the door open on time.
+	if phase == 0:
+		if warning_stage == 0 and (elapsed > 1.8 or pilot.position.z < 2.75):
+			audio.cue("scratch", Vector3(-2.3, 2.7, -1.9))
+			warning_stage = 1
+		elif warning_stage == 1 and pilot.position.z < -0.95:
+			facility.rooms[0].trip()
+			audio.cue("trip", Vector3(-1.0, 3.45, -1.65))
+			warning_stage = 2
+			echo_left = 0.73
+			echo_pos = Vector3(1.45, 1.35, -6.85)
+	if echo_left > 0:
+		echo_left -= dt
+		if echo_left <= 0:
+			audio.cue("breath", echo_pos)
+	if rupture_delay > 0:
+		rupture_delay = maxf(0.0, rupture_delay - dt)
+		if rupture_delay == 0:
+			_spawn(3)
 
 func _near(at: Vector3, radius := 2.6) -> bool:
 	return pilot.position.distance_squared_to(at) < radius * radius
@@ -124,13 +150,16 @@ func _update_route(use: bool) -> void:
 			if _near(Vector3(0, 0, -6)):
 				prompt = "[E]   CYCLE AIRLOCK"
 				if use:
+					audio.cue("scratch", Vector3(5, 1, -13))
 					_open(0)
+					_spawn(0)
 					phase = 1
 		1:
 			objective = "Enter the processing hall"
 			if pilot.position.z < -7:
 				facility.set_circuit(0)
-				_spawn(0)
+				for enemy in enemies:
+					enemy.stir_after = maxf(0, enemy.stir_after - 2.0)
 				phase = 2
 		2:
 			objective = "Restore breaker A  /  West floor"
@@ -155,6 +184,7 @@ func _update_route(use: bool) -> void:
 			objective = "Clear processing  /  %d left" % enemies.size()
 			if enemies.is_empty():
 				_open(1)
+				audio.cue("shriek", Vector3(-3, 4, -37))
 				_notify("BREACH OPEN  /  BENEATH CATWALK")
 				phase = 5
 		5:
@@ -167,10 +197,16 @@ func _update_route(use: bool) -> void:
 		6:
 			objective = "Survive the breach"
 			if enemies.is_empty():
-				_notify("SECOND RUPTURE")
-				_spawn(3)
+				# Let the score fall silent before anything moves again.
+				audio.cue("scratch", Vector3(-6, 3, -51))
+				echo_pos = pilot.position + pilot.basis.z * 2.4 + Vector3.UP
+				echo_left = 1.55
+				rupture_delay = 2.85
 				phase = 7
 		7:
+			if rupture_delay > 0:
+				objective = "Listen"
+				return
 			objective = "Seal the rupture  /  %d left" % enemies.size()
 			if enemies.is_empty():
 				_open(2)
@@ -183,7 +219,8 @@ func _update_route(use: bool) -> void:
 					_end(true)
 
 func _spawn(index: int) -> void:
-	audio.set_intensity(true)
+	if index > 0:
+		audio.set_intensity(true)
 	# Each entry encodes (x, archetype, z); all spawn on the lower deck.
 	for entry: Vector3 in WAVES[index]:
 		var enemy := Enemy.new()
@@ -195,7 +232,14 @@ func _spawn(index: int) -> void:
 		enemy.orb.connect(_orb)
 		enemy.fallen.connect(_fallen.bind(enemy))
 		enemies.append(enemy)
-		fx.rift(enemy.position)
+		# The first creatures are already here in the dark. Only the later
+		# ruptures announce themselves with a visible flash.
+		if index == 0:
+			enemy.stir_after = 2.7
+			if entry.x != 0:
+				enemy.stir_after += 0.85 if entry.x < 0 else 1.95
+		elif index == 1 or index == 3:
+			fx.rift(enemy.position)
 
 func _fallen(at: Vector3, enemy: Enemy) -> void:
 	enemies.erase(enemy)

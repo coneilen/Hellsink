@@ -1,11 +1,11 @@
 extends Control
 
-const PAPER := Color("f4efe3")
-const ASH := Color("b4b5af")
-const SIGNAL := Color("ff702d")
+const PAPER := Color("dfd4bc")
+const ASH := Color("aaa696")
+const SIGNAL := Color("ed4629")
 const ALARM := Color("ff5035")
 const INK := Color("111315")
-const PANEL := Color("0c0f11d9")
+const PANEL := Color("090807ab")
 const RULE := Color("ede9db38")
 const KEYS := ["WASD", "SPACE", "SHIFT", "E", "LMB", "RMB", "Q", "TAB"]
 const ACTIONS := ["Move", "Jump", "Dash", "Interact", "Pulse", "Burst", "Time shift", "Map"]
@@ -17,6 +17,8 @@ var _shade := GradientTexture2D.new()
 var _wound := GradientTexture2D.new()
 var _canvas := Vector2(1920, 1080)
 var _clock: float = 0.0
+var _last_objective := ""
+var _objective_since := 0.0
 
 
 func _ready() -> void:
@@ -44,6 +46,9 @@ func _ready() -> void:
 
 func update_view(data: Dictionary) -> void:
 	_view = data
+	if _last_objective != data.objective:
+		_last_objective = data.objective
+		_objective_since = data.time
 	_clock = float(Time.get_ticks_msec()) * 0.001
 	queue_redraw()
 
@@ -219,10 +224,10 @@ func _gameplay() -> void:
 	if not objective.is_empty():
 		var w: float = clampf(_body.get_string_size(objective, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x + 54, 270, 750)
 		var pos := Vector2(54, 49)
-		draw_rect(Rect2(pos, Vector2(w, 82)), PANEL)
-		draw_rect(Rect2(pos, Vector2(4, 82)), SIGNAL)
-		_text("OBJECTIVE", pos + Vector2(23, 29), 16, SIGNAL)
-		_text(objective, pos + Vector2(23, 61), 23, PAPER, w - 43)
+		var fade := smoothstep(3.0, 4.4, float(_view.time) - _objective_since)
+		draw_rect(Rect2(pos, Vector2(w, 47)), Color(PANEL, 0.63 - fade * 0.28))
+		draw_rect(Rect2(pos, Vector2(3, 47)), Color(SIGNAL, 1.0 - fade * 0.46))
+		_text(objective, pos + Vector2(19, 32), 23, Color(PAPER, 1.0 - fade * 0.39), w - 36)
 	var toast: String = str(_view.get("toast", ""))
 	var prompt: String = str(_view.get("prompt", ""))
 	if not toast.is_empty():
@@ -282,7 +287,7 @@ func _segment(p: Vector2, width: float, amount: int, color: Color) -> void:
 
 func _ability(p: Vector2, id: String, key: String, icon: int) -> void:
 	var charge: float = clampf(float(_view.get(id, 1.0)), 0.0, 1.0)
-	var color: Color = SIGNAL if charge >= 1.0 else ASH
+	var color: Color = Color("b06c50") if charge >= 1.0 else ASH
 	draw_rect(Rect2(p, Vector2(154, 86)), PANEL)
 	draw_rect(Rect2(p + Vector2(0, 80), Vector2(154, 6)), RULE)
 	if charge > 0.0:

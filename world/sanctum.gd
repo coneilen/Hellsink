@@ -63,7 +63,7 @@ void fragment() {
         gold = max(gold,stroke(rim,0.021,aa)*step(0.075,sector));
         gold = max(gold,stroke(r-3.58,0.034,aa)*step(sector,0.073));
         float blue = stroke(aisle,0.022,aa)*step(0.38,fract(p.y*0.5));
-        EMISSION = (vec3(2.2,0.48,0.041)*gold + vec3(0.04,1.16,1.65)*blue)*(0.44+ash.g);
+        EMISSION = (vec3(1.3,0.065,0.008)*gold + vec3(0.08,0.23,0.21)*blue)*(0.31+ash.g);
 
         // Distorted reflection of the solar limb on the wet stone, also at low quality.
         vec2 bump = (chips.rg-0.5)*0.023 + (dust.ba-0.5)*0.016;
@@ -73,7 +73,7 @@ void fragment() {
         float limb = length(hit-vec2(0.0,8.65))-3.17 + (ash.b-0.5)*0.85;
         float film = smoothstep(0.27,0.64,coal.g*0.54+ash.a*0.29+drag*0.17);
         ROUGHNESS = mix(ROUGHNESS,0.145+0.08*dust.a,film);
-        EMISSION += vec3(1.0,0.29,0.037)*exp(-abs(limb)*1.42)*film*step(ray.z,-0.06);
+        EMISSION += vec3(0.84,0.046,0.01)*exp(-abs(limb)*1.42)*film*step(ray.z,-0.06);
     }
 }
 """
@@ -102,11 +102,11 @@ void fragment() {
     float limb = exp(-abs(edge)*13.5);
     float glint = exp(-abs(edge+0.015)*61.0);
     float flare = 0.90 + 0.10*sin(TIME*1.7 + dir.x*4.0);
-    vec3 fire = vec3(3.4,0.51,0.014)*plasma*(0.48+1.3*filaments);
-    fire += vec3(5.0,2.15,0.16)*limb + vec3(6.4,4.6,1.74)*glint;
-    fire += vec3(0.65,0.071,0.008)*exp(-abs(edge)*1.85)*mist.g;
+    vec3 fire = vec3(3.9,0.045,0.011)*plasma*(0.18+1.42*filaments);
+    fire += vec3(4.2,0.42,0.032)*limb + vec3(6.4,2.2,0.75)*glint;
+    fire += vec3(0.29,0.015,0.005)*exp(-abs(edge)*1.85)*mist.g;
     if (r>4.78 || (edge>0.5 && plasma<0.034)) { discard; }
-    ALBEDO = vec3(0.002,0.001,0.004) + fire*flare;
+    ALBEDO = vec3(0.002,0.001,0.004) + fire*flare*(0.30 + 0.91 * turbulent);
 }
 """
 
@@ -181,10 +181,10 @@ func _materials() -> void:
 	_surface("iron", "43454e", 0.71, 0.38)
 	_surface("nickel", "84818a", 0.76, 0.32)
 	_surface("bronze", "a56939", 0.72, 0.35)
-	_glass("amber", "ff851c", 4.1)
-	_glass("whitehot", "ffe09a", 7.0)
-	_glass("coal", "fd4712", 1.35)
-	_glass("cyan", "50ddff", 3.0)
+	_glass("amber", "fd320e", 1.49)
+	_glass("whitehot", "ff7940", 4.3)
+	_glass("coal", "9c1c0d", 0.8)
+	_glass("cyan", "71988f", 0.59)
 
 
 func _surface(key: String, tint: String, metal: float, finish: float) -> void:
@@ -608,22 +608,22 @@ func _atmosphere() -> void:
 	motes.custom_aabb = AABB(Vector3(-13, 0, -62), Vector3(26, 14, 32))
 	add_child(motes)
 
-	_spill(Vector3(0, 8.4, -58.56), "ff8b32", 19.0, 17.0, true)
-	_spill(Vector3(0, 3.16, -60.33), "63dbff", 4.1, 6.5)
+	_spill(Vector3(0, 8.4, -58.56), "ff2c12", 14.5, 15.0, true)
+	_spill(Vector3(0, 3.16, -60.33), "a7bfab", 2.1, 5.0)
 	for side: float in SIDES:
 		for z: float in [-41.0, -51.0]:
-			_spill(Vector3(side * 4.61, 3.29, z), "ff7a25", 2.53, 5.85)
-		for z: float in [-33.0, -43.5, -53.5]:
-			_spill(Vector3(side * 11.24, 4.03, z), "55ceff", 5.1, 8.75)
+			_spill(Vector3(side * 4.61, 1.22, z), "ff3610", 1.95, 4.35)
+		for z: float in [-36.0, -51.5]:
+			_spill(Vector3(side * 11.24, 4.03, z), "93afa2", 2.15, 6.0)
 	for z: float in [-39.0, -51.0]:
 		var shaft := SpotLight3D.new()
 		shaft.position = Vector3(0, 12.62, z)
 		shaft.rotation.x = -PI * 0.5
-		shaft.light_color = Color("81dcff") if z > -40 else Color("ffad5c")
-		shaft.light_energy = 24.0
-		shaft.light_volumetric_fog_energy = 0.41
+		shaft.light_color = Color("acc5ad") if z > -40 else Color("ff6433")
+		shaft.light_energy = 15.0
+		shaft.light_volumetric_fog_energy = 0.95
 		shaft.spot_range = 19.5
-		shaft.spot_angle = 48.0
+		shaft.spot_angle = 17.0
 		shaft.spot_angle_attenuation = 0.86
 		shaft.spot_attenuation = 1.04
 		shaft.shadow_enabled = true

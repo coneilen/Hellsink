@@ -8,6 +8,12 @@ An original first-person action game for Apple Silicon, built with Godot 4.8, GD
 | --- | --- |
 | ![Arrival airlock](docs/airlock.jpg) | ![The breach](docs/eclipse.jpg) |
 
+### Dead Shift 0.2 · Blackout
+
+The processing line is running on emergency power. A weak inspection light, failing work lamps and the reactor are the main sources of light. Look for movement beyond the pools of light and listen for the direction of footsteps, scraping metal and breathing.
+
+![A Hollow steps into the inspection beam](docs/hollow.jpg)
+
 ## Play on macOS
 
 Launch `builds/HELLSINK.app` from a local build, or import `project.godot` in Godot 4.8 and press **F5**. The export is ARM64 only. The performance target is an M3 Pro or better. Use **F3** to display FPS and **F11** for fullscreen.
@@ -39,6 +45,8 @@ mkdir -p builds
 ```
 
 `tests/mission.gd` exercises the live scene tree, physics, gates, combat events and checkpoint restore. It moves the player between test locations and clears waves programmatically. `tests/frames.gd` requires a graphical session and saves Metal-rendered PNGs under `builds/`. Build output is ignored by Git.
+
+Run `"$GODOT" --script tests/lighting.gd --fixed-fps 60` to compare the same view before and after a power failure on High and Performance. For a side-by-side creature preview, use `"$GODOT" --script tests/gallery.gd`.
 
 ## Structure
 

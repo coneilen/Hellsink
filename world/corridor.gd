@@ -12,6 +12,7 @@ uniform vec4 paint : source_color;
 uniform float metal;
 uniform float gloss_roughness;
 uniform float erosion;
+uniform float line_power = 1.0;
 varying vec3 point_ws;
 varying vec3 normal_ws;
 
@@ -32,10 +33,10 @@ void fragment() {
     float chips = smoothstep(0.73,0.86, 0.37*grit.r + 0.38*speck.r + 0.25*clouds.g + 0.19*COLOR.r);
     float scuff = smoothstep(0.78,0.92, mill*0.6 + speck.a*0.4);
     float worn = clamp(erosion * (chips + 0.47*scuff),0.0,1.0);
-    vec3 base = paint.rgb * (0.55 + 0.72*stain + 0.18*grit.g);
-    base *= mix(vec3(0.64,0.49,0.39), vec3(1.0), smoothstep(0.18,0.46,stain));
+    vec3 base = paint.rgb * (0.34 + 0.85*stain + 0.18*grit.g);
+    base *= mix(vec3(0.48,0.22,0.12), vec3(1.0), smoothstep(0.26,0.52,stain));
     float runoff = smoothstep(0.62,0.83,drag*0.5 + speck.b*0.25 + clouds.r*0.25);
-    base *= 1.0 - runoff * 0.32 * (1.0 - n.y);
+    base *= 1.0 - runoff * 0.66 * (1.0 - n.y);
     ALBEDO = mix(base, vec3(0.115,0.125,0.13) + COLOR.r*0.15, worn);
     METALLIC = mix(metal,0.78,worn);
     float rough = gloss_roughness + 0.29*(stain-0.5) + 0.12*(mill-0.5) - COLOR.r*0.085;
@@ -52,7 +53,8 @@ void fragment() {
         float bar = 1.0 - smoothstep(0.03,width,abs(abs(hit.x)-1.06));
         float span = 1.0 - smoothstep(0.98,1.42,abs(mod(hit.y,3.0)-1.5));
         float fresnel = pow(1.0-clamp(ray.y,0.0,1.0),2.0);
-        EMISSION = vec3(0.62,0.82,1.0)*bar*span*fresnel*(0.04+0.47*film)*step(abs(hit.y),6.0);
+        float alive = (1.0 - step(1.5,abs(hit.y+1.5))) * step(hit.x,0.0);
+        EMISSION = vec3(0.61,0.94,0.81)*bar*span*fresnel*(0.015+0.33*film)*alive*line_power;
     }
     ROUGHNESS = clamp(rough,0.1,0.94);
 }
@@ -62,6 +64,33 @@ var _frame := Transform3D.IDENTITY
 var _shader := Shader.new()
 var _noise: ImageTexture
 var _batches: Dictionary = {}
+var _tube: StandardMaterial3D
+var _deck_finishes: Array[ShaderMaterial] = []
+var _key_light: SpotLight3D
+var _emergency: OmniLight3D
+var _clock := 0.0
+var _outage := -1.0
+
+
+func trip() -> void:
+	_outage = 0.0
+
+
+func _process(dt: float) -> void:
+	if not visible: return
+	_clock += dt
+	# A failing ballast: one long sag and an uneven recovery. Its wet reflection
+	# and the shadow-casting source go out with the diffuser.
+	var sag := pow(maxf(0, sin(1.14 * _clock - 1.4)), 30.0)
+	var voltage := 0.98 - sag * 0.65 + sin(19.0 * _clock) * 0.02
+	if _outage >= 0:
+		_outage += dt
+		voltage *= 0.03 + 0.22 * smoothstep(1.1, 1.75, _outage)
+		_emergency.light_energy = 2.4 + 1.3 * sin(_clock * 1.9)
+	_key_light.light_energy = 4.6 * voltage
+	_tube.emission_energy_multiplier = 2.3 * voltage
+	for finish in _deck_finishes:
+		finish.set_shader_parameter("line_power", voltage)
 
 
 func build() -> void:
@@ -108,14 +137,14 @@ func _palette() -> void:
 	_metal("chrome", "a8b3b9", 0.81, 0.28)
 	_metal("bronze", "a05c37", 0.64, 0.37)
 	_metal("red", "9b3523", 0.33, 0.41, 1.4)
-	_metal("safety", "e59726", 0.27, 0.44, 1.85)
+	_metal("safety", "a27840", 0.27, 0.44, 1.85)
 	_metal("ink", "171d20", 0.1, 0.59, 1.3)
 	_metal("deck", "59636a", 0.55, 0.36)
 	_metal("hatch", "4b565f", 0.57, 0.39)
-	_glow("strip", "d6f4ff", 5.2)
-	_glow("amber", "ff812b", 3.7)
-	_glow("alarm", "ff3512", 4.8)
-	_glow("dial", "85dae0", 1.85)
+	_glow("strip", "c3e6ce", 2.3)
+	_glow("amber", "cc3914", 0.66)
+	_glow("alarm", "ff1908", 1.7)
+	_glow("dial", "90afa0", 0.56)
 
 
 func _batch(key: String, material: Material) -> void:
@@ -133,6 +162,7 @@ func _metal(key: String, tint: String, metallic: float, rough: float, wear := 1.
 	mat.set_shader_parameter("metal", metallic)
 	mat.set_shader_parameter("gloss_roughness", rough)
 	mat.set_shader_parameter("erosion", wear)
+	if key in ["deck", "hatch"]: _deck_finishes.append(mat)
 	_batch(key, mat)
 
 
@@ -142,6 +172,7 @@ func _glow(key: String, tint: String, power: float) -> void:
 	mat.emission_enabled = true
 	mat.emission = Color(tint)
 	mat.emission_energy_multiplier = power
+	if key == "strip": _tube = mat
 	_batch(key, mat)
 
 
@@ -334,7 +365,9 @@ func _overhead() -> void:
 			for t: float in SIDES:
 				var x := s*1.06+t*0.088
 				for f: float in SIDES:
-					var tube_key := "dial" if z == 1.5 and s > 0 and t > 0 else "strip"
+					var tube_key := "seal"
+					if z == -1.5 and s < 0 and (t < 0 or f > 0): tube_key = "strip"
+					if z == 4.5 and s > 0 and t > 0: tube_key = "dial"
 					_b(tube_key, x, 3.682, z+f*0.574, 0.136, 0.045, 1.09, 0.014)
 				_b("iron", s*1.06, 3.694, z+t*1.158, 0.415, 0.08, 0.064, 0.009)
 			_b("iron", s*1.06, 3.69, z, 0.433, 0.081, 0.043, 0.008)
@@ -369,7 +402,7 @@ func _wall(side: float) -> void:
 		_b("iron", x, 2.814, 0.125, 2.824, 0.184, 0.268, 0.022)
 		_b("armor", x, 2.798, 0.255, 2.588, 0.083, 0.052, 0.012)
 		_b("seal", x, 2.764, 0.287, 1.607, 0.102, 0.085, 0.017)
-		_b("amber" if i%2 else "strip", x, 2.727, 0.329, 1.419, 0.033, 0.032, 0.006)
+		_b("alarm" if i == 0 and side > 0 else "seal", x, 2.727, 0.329, 1.419, 0.033, 0.032, 0.006)
 		for t: float in SIDES:
 			_b("slate", x+t*1.188, 2.805, 0.303, 0.175, 0.136, 0.081, 0.012)
 			_b("iron", x+t*0.65, 3.393, 0.041, 1.269, 0.879, 0.094, 0.025)
@@ -594,39 +627,34 @@ func _bulkhead() -> void:
 
 func _lighting() -> void:
 	# The offset keys cast across the ribs. Smaller practicals supply local spill.
-	_key(Vector3(-1.055,3.602,-1.72), Vector3(0.45,0.1,-2.28), Color("c5e7ff"), 6.8)
-	_key(Vector3(1.06,3.602,1.71), Vector3(-0.82,0.24,1.09), Color("deeeff"), 5.9)
-	_spill(Vector3(0,3.271,-4.652), Color("aacfff"), 2.85, 4.45)
-	_spill(Vector3(0,3.267,4.722), Color("91bee4"), 2.19, 4.25)
-	for s: float in SIDES:
-		for z: float in BAYS:
-			_spill(Vector3(s*2.376,0.369,z), Color("ff761e"), 0.84, 1.68)
-		var sign_z := -1.5 if s < 0 else -4.5
-		_spill(Vector3(s*2.155,2.482,sign_z), Color("ffe4b7"), 1.43, 2.24)
-	_spill(Vector3(2.112,2.446,-1.52), Color("ff6329"), 2.28, 2.84)
-	_spill(Vector3(-2.199,2.327,1.751), Color("ef481b"), 1.75, 2.67)
-	_spill(Vector3(1.974,2.069,5.318), Color("ff3a13"), 0.93, 1.91)
+	_key_light = _key(Vector3(-1.055,3.602,-1.72), Vector3(-0.54,0,-1.05), Color("b2d0c2"), 4.6)
+	_key(Vector3(1.06,3.602,4.47), Vector3(-2.17,0.48,1.32), Color("77999a"), 2.8)
+	_emergency = _spill(Vector3(1.65,2.5,-4.54), Color("ff1c09"), 2.2, 4.85)
+	_spill(Vector3(-1.95,0.45,2.05), Color("b32b0f"), 1.12, 2.45)
+	_spill(Vector3(-2.16,1.81,-1.68), Color("cfac88"), 0.58, 1.9)
+	_spill(Vector3(-0.9,0.54,-5.53), Color("ec330b"), 0.8, 2.13)
 
 
-func _key(at: Vector3, aim: Vector3, tint: Color, energy: float) -> void:
+func _key(at: Vector3, aim: Vector3, tint: Color, energy: float) -> SpotLight3D:
 	var light := SpotLight3D.new()
 	light.position = at
 	light.basis = Basis.looking_at(aim-at, Vector3.UP)
 	light.light_color = tint
 	light.light_energy = energy
-	light.light_volumetric_fog_energy = 0.56
+	light.light_volumetric_fog_energy = 1.7
 	light.light_size = 0.156
 	light.spot_range = 6.9
-	light.spot_angle = 61.0
+	light.spot_angle = 36.0
 	light.spot_angle_attenuation = 0.78
 	light.spot_attenuation = 0.81
 	light.shadow_enabled = true
 	light.shadow_bias = 0.035
 	light.shadow_normal_bias = 0.64
 	add_child(light)
+	return light
 
 
-func _spill(at: Vector3, tint: Color, energy: float, reach: float) -> void:
+func _spill(at: Vector3, tint: Color, energy: float, reach: float) -> OmniLight3D:
 	var light := OmniLight3D.new()
 	light.position = at
 	light.light_color = tint
@@ -636,3 +664,4 @@ func _spill(at: Vector3, tint: Color, energy: float, reach: float) -> void:
 	light.omni_attenuation = 1.32
 	light.light_specular = 0.64
 	add_child(light)
+	return light

@@ -11,12 +11,12 @@ const DASH_TIME := 0.15
 const DASH_COOLDOWN := 0.88
 const EYE_HEIGHT := 1.65
 const VIEW_SCALE := 0.32
-const IRON := Color("394149")
-const STEEL := Color("879297")
+const IRON := Color("2c2928")
+const STEEL := Color("736c5c")
 const RUBBER := Color("171a20")
 const COPPER := Color("b45a31")
-const ENAMEL := Color("d88035")
-const FIRE := Color("ff7622")
+const ENAMEL := Color("854226")
+const FIRE := Color("f34510")
 
 var _pad: int = -1
 var _capture_frame := 0
@@ -40,6 +40,8 @@ var _tips: Array[Node3D] = []
 var _core: MeshInstance3D
 var _orbit: Node3D
 var _light: OmniLight3D
+var _spill := OmniLight3D.new()
+var _beam := SpotLight3D.new()
 var _arcs := ImmediateMesh.new()
 var _arc_tick: int = -1
 var _metal := StandardMaterial3D.new()
@@ -72,6 +74,7 @@ func _ready() -> void:
 	_select_pad()
 	Input.joy_connection_changed.connect(_select_pad)
 	_build_gauntlet()
+	_build_lamp()
 	_animate_hand(0.0, 0.0)
 
 
@@ -203,6 +206,27 @@ func pulse(strong: bool) -> void:
 	_kick = 1.0 if strong else maxf(_kick, 0.44)
 
 
+func _build_lamp() -> void:
+	# A weak, tight inspection lamp reveals the surface directly in front of you.
+	# Its origin is ahead of the wrist so the casing doesn't catch the beam.
+	_beam.position = Vector3(-0.07, 0.02, -0.26)
+	_beam.light_color = Color("d3cfac")
+	_beam.light_energy = 2.05
+	_beam.spot_angle = 25.0
+	_beam.spot_angle_attenuation = 1.9
+	_beam.spot_range = 10.6
+	_beam.spot_attenuation = 0.58
+	_beam.light_volumetric_fog_energy = 0.075
+	_beam.shadow_enabled = true
+	_beam.shadow_bias = 0.025
+	camera.add_child(_beam)
+	_spill.position = Vector3(0.16, -0.07, -0.33)
+	_spill.light_color = Color("ff6031")
+	_spill.omni_range = 5.5
+	_spill.light_volumetric_fog_energy = 0.25
+	camera.add_child(_spill)
+
+
 # Keep the entire hand inside the collision radius, including the fingertips.
 func _animate_hand(side: float, lift: float) -> void:
 	var dash: float = _dash_left / DASH_TIME
@@ -221,8 +245,10 @@ func _animate_hand(side: float, lift: float) -> void:
 	_core.scale = Vector3.ONE * (1.0 + flicker + _flash * 0.85)
 	_orbit.rotation = Vector3(_time * 1.8, _time * 2.1, -_time * 1.2)
 	_light.position = _core.position
-	_light.light_energy = 1.1 + flicker + _flash * 3.2
-	_glow.emission_energy_multiplier = 2.25 + flicker * 4.0 + _flash * 4.5
+	_light.light_energy = 0.18 + flicker * 0.5 + _flash * 1.8
+	_glow.emission_energy_multiplier = 0.73 + flicker * 1.3 + _flash * 3.2
+	_beam.rotation = Vector3(-0.09 + lift * 0.018, 0.022 + side * 0.013, 0.0)
+	_spill.light_energy = 4.8 * _flash * _flash
 	var tick: int = floori(_time * 36.0)
 	if tick != _arc_tick:
 		_arc_tick = tick
@@ -280,8 +306,8 @@ func _build_gauntlet() -> void:
 	heart.albedo_color = Color.BLACK
 	heart.metallic_specular = 0.0
 	heart.emission_enabled = true
-	heart.emission = Color("ffce69")
-	heart.emission_energy_multiplier = 4.0
+	heart.emission = Color("ff7023")
+	heart.emission_energy_multiplier = 1.7
 	sphere.material = heart
 	_core = _instance(_wrist, sphere)
 	_orbit = Node3D.new()

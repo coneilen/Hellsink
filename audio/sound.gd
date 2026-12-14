@@ -1,7 +1,7 @@
 extends Node
 
 const RATE := 20000
-const TICK := 2500 # Sixteenth note at 120 BPM.
+const DRONE_RATE := 6000 # The long beds only need low frequencies.
 const FLAT_VOICES := 12
 const WORLD_VOICES := 20
 
@@ -15,8 +15,11 @@ var _flat: Array[AudioStreamPlayer] = []
 var _world: Array[AudioStreamPlayer3D] = []
 var _rng := RandomNumberGenerator.new()
 var _room: AudioStreamPlayer
-var _drums: AudioStreamPlayer
-var _bass: AudioStreamPlayer
+var _pressure: AudioStreamPlayer
+var _distant: AudioStreamPlayer
+var _echoes: Array[AudioStreamWAV] = []
+var _silence := 0.0
+var _last_echo := -1
 var _heat := 0.0
 var _target := 0.0
 
@@ -27,6 +30,8 @@ func _ready() -> void:
 		return
 	_rng.seed = 0x5A17
 	_build_effects()
+	_build_horror()
+	_build_echoes()
 	for i in FLAT_VOICES:
 		var flat := AudioStreamPlayer.new()
 		add_child(flat)
@@ -39,13 +44,13 @@ func _ready() -> void:
 		add_child(world)
 		_world.append(world)
 	_room = _layer(_ambience())
-	_drums = _layer(_percussion())
-	_bass = _layer(_sequence())
+	_pressure = _layer(_tension())
+	_distant = _layer(null)
+	_rng.randomize()
+	_silence = _rng.randf_range(6.5, 13.0)
 	_mix_score()
-	# Run all transports together, including the quiet layers between fights.
 	_room.play()
-	_drums.play()
-	_bass.play()
+	_pressure.play()
 
 
 func set_intensity(active: bool) -> void:
@@ -61,16 +66,24 @@ func shutdown() -> void:
 
 
 func _process(delta: float) -> void:
-	if _heat == _target:
-		return
-	_heat = move_toward(_heat, _target, delta * (2.5 if _target > _heat else 0.42))
-	_mix_score()
+	if _heat != _target:
+		_heat = move_toward(_heat, _target, delta * (1.35 if _target > _heat else 0.23))
+		_mix_score()
+	# Count the gap from the end of the last sound, independent of either drone.
+	if not _distant.playing:
+		_silence -= delta * (1.0 + 1.7 * _heat)
+		if _silence <= 0.0:
+			_last_echo = (_last_echo + _rng.randi_range(1, _echoes.size() - 1)) % _echoes.size()
+			_distant.stream = _echoes[_last_echo]
+			_distant.pitch_scale = _rng.randf_range(0.62, 0.96)
+			_distant.volume_db = _rng.randf_range(-20.0, -14.0) + 3.0 * _heat
+			_distant.play()
+			_silence = _rng.randf_range(12.0, 31.0)
 
 
 func _mix_score() -> void:
-	_room.volume_linear = 0.42 - 0.22 * _heat
-	_drums.volume_linear = 0.34 * _heat
-	_bass.volume_linear = 0.28 * _heat * _heat
+	_room.volume_linear = 0.29 - 0.08 * _heat
+	_pressure.volume_linear = 0.27 * _heat
 
 
 func _layer(stream: AudioStreamWAV) -> AudioStreamPlayer:
@@ -112,9 +125,9 @@ func _take(pool: Array) -> Node:
 	return voice
 
 
-func _buffer(seconds: float) -> PackedFloat32Array:
+func _buffer(seconds: float, rate := RATE) -> PackedFloat32Array:
 	var samples := PackedFloat32Array()
-	samples.resize(roundi(seconds * RATE))
+	samples.resize(roundi(seconds * rate))
 	return samples
 
 
@@ -162,11 +175,12 @@ func _metal(dst: PackedFloat32Array, hz: float, gain: float, tail: float, delay 
 	_tone(dst, hz * 3.127, gain * 0.4, tail * 0.4, 0.0, 0.01, 0.001, delay)
 
 
-func _wav(left: PackedFloat32Array, loop := false,
+func _wav(left: PackedFloat32Array, loop_rate := 0,
 		right := PackedFloat32Array()) -> AudioStreamWAV:
 	var wav := AudioStreamWAV.new()
+	var loop := loop_rate > 0
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = RATE
+	wav.mix_rate = loop_rate if loop else RATE
 	wav.stereo = not right.is_empty()
 	var data := PackedByteArray()
 	var stride := 4 if wav.stereo else 2
@@ -236,16 +250,11 @@ func _build_effects() -> void:
 	_metal(s, 224.0, 0.34, 0.27, 0.042)
 	_store("fall", s, -6.0, 0.07)
 
-	s = _buffer(0.55)
-	for delay: float in [0.0, 0.225]:
-		_tone(s, 622.25, 0.58, 0.19, -104.0, 0.014, 0.007, delay)
-		_tone(s, 932.33, 0.27, 0.2, -144.0, 0.014, 0.007, delay)
-	_store("warn", s, -10.0)
-
-	s = _buffer(0.45)
-	_tone(s, 659.26, 0.52, 0.2, -228.0, 0.016)
-	_tone(s, 987.77, 0.44, 0.3, 0.0, 0.02, 0.004, 0.074)
-	_store("pickup", s, -9.0)
+	s = _buffer(0.39)
+	_noise(s, 1.14, 0.074, 0.74)
+	_metal(s, 361.0, 0.36, 0.18)
+	_tone(s, 117.0, 0.71, 0.28, -58.0, 0.042, 0.009, 0.041)
+	_store("pickup", s, -8.0, 0.045)
 
 	s = _buffer(0.28)
 	_noise(s, 1.75, 0.06, 0.94)
@@ -263,11 +272,12 @@ func _build_effects() -> void:
 	_noise(s, 1.83, 0.3, 0.49, 0.002, 0.91)
 	_store("door", s, -7.0, 0.045)
 
-	s = _buffer(2.65)
-	_tone(s, 55.0, 0.8, 2.5, 75.0, 0.048)
-	var chord := [220.0, 329.63, 440.0, 523.25, 659.26, 987.77]
-	for i in chord.size():
-		_tone(s, chord[i], 0.43, 1.85, -5.0, 0.04, 0.012, i * 0.115)
+	s = _buffer(3.4)
+	_metal(s, 87.0, 0.79, 2.6)
+	_tone(s, 43.5, 0.98, 2.95, 84.0, 0.064)
+	_tone(s, 174.8, 0.38, 2.37, -17.0, 0.34, 0.54)
+	_noise(s, 0.88, 2.17, 0.11, 0.24)
+	_reflect(s, 0.257, 0.39)
 	_store("win", s, -6.0)
 
 	s = _buffer(2.35)
@@ -284,11 +294,11 @@ func _build_effects() -> void:
 	_metal(s, 325.0, 0.14, 0.13, 0.023)
 	_store("step", s, -13.0, 0.16)
 
-	s = _buffer(1.82)
-	_metal(s, 440.0, 0.41, 1.58)
-	_metal(s, 659.26, 0.32, 1.31, 0.16)
-	_metal(s, 880.0, 0.29, 1.14, 0.32)
-	_tone(s, 110.0, 0.56, 1.48, -38.0, 0.09, 0.13)
+	s = _buffer(1.96)
+	_metal(s, 231.0, 0.41, 1.58)
+	_tone(s, 344.0, 0.24, 1.36, 25.0, 0.26, 0.23)
+	_tone(s, 58.0, 0.66, 1.38, -19.0, 0.12, 0.11)
+	_reflect(s, 0.181, 0.34)
 	_store("secret", s, -6.5)
 
 	s = _buffer(0.94)
@@ -299,86 +309,175 @@ func _build_effects() -> void:
 	_store("shift", s, -6.0, 0.03)
 
 
-# Wrap tails across the loop boundary, including delayed reflections.
-func _stamp(dst: PackedFloat32Array, src: PackedFloat32Array, frame: int, gain := 1.0) -> void:
-	var size := dst.size()
-	var pos := frame % size
-	for i in src.size():
-		dst[pos] += src[i] * gain
-		pos += 1
-		if pos == size:
-			pos = 0
+# A damped reflection train. Each return loses more high frequencies.
+func _reflect(s: PackedFloat32Array, seconds: float, feedback: float) -> void:
+	var lag := roundi(seconds * RATE)
+	var wall := 0.0
+	for i in range(lag, s.size()):
+		wall += 0.32 * (s[i - lag] - wall)
+		s[i] += feedback * wall
+
+
+# Resonant bands give a noisy excitation a throat or a hollow steel cavity.
+func _band(dst: PackedFloat32Array, src: PackedFloat32Array, hz: float, width: float, gain: float) -> void:
+	var angle := TAU * hz / RATE
+	var alpha := sin(angle) * width / (2.0 * hz)
+	var drive := gain * alpha / (1.0 + alpha)
+	var a := 2.0 * cos(angle) / (1.0 + alpha)
+	var b := (alpha - 1.0) / (1.0 + alpha)
+	var prev := 0.0
+	var older := 0.0
+	for i in range(2, mini(dst.size(), src.size())):
+		var y := drive * (src[i] - src[i - 2]) + a * prev + b * older
+		older = prev
+		prev = y
+		dst[i] += y
+
+
+# Unequal vocal-fold closures under a drifting pitch arch. The resonances stay
+# fixed while the pitch moves through them, so the voice breaks as it climbs.
+func _throat(dst: PackedFloat32Array, duration: float, base: float, lift: float,
+		mouth: float, gain: float) -> void:
+	var source := _buffer(duration)
+	var phase := 0.0
+	var jitter := 0.0
+	for i in source.size():
+		var x := float(i) / source.size()
+		var air := _rng.randf_range(-1.0, 1.0)
+		jitter += 0.018 * (air - jitter)
+		var pitch := base + lift * sin(PI * sqrt(x))
+		phase += pitch * (1.0 + jitter * 0.46 + 0.028 * sin(39.0 * x)) / RATE
+		var fold := 1.0 - fposmod(phase, 1.0)
+		var env := minf(1.0, 42.0 * x) * (1.0 - x * x) * gain
+		var pulse := (fold * fold * fold - 0.25) * (1.0 + 0.44 * sin(phase * 3.03))
+		source[i] = env * (pulse + 0.23 * air)
+		dst[i] += env * (0.41 * sin(TAU * phase) + 0.29 * sin(phase * 3.19))
+	_band(dst, source, mouth, 142.0, 2.55)
+	_band(dst, source, mouth * 2.37, 205.0, 1.73)
+	_band(dst, source, 2390.0, 382.0, 0.85)
+
+
+func _drag(dst: PackedFloat32Array, duration: float, hz: float) -> void:
+	var grit := _buffer(duration)
+	var phase := 0.0
+	var friction := 0.0
+	for i in grit.size():
+		var x := float(i) / grit.size()
+		var grain := _rng.randf_range(-1.0, 1.0)
+		friction += 0.006 * (grain - friction)
+		var pressure := clampf(0.5 + 5.1 * friction + 0.21 * sin(34.0 * x), 0.04, 1.0)
+		var env := minf(1.0, x * 66.0) * minf(1.0, (1.0 - x) * 9.0)
+		phase += TAU * hz * (0.81 + 0.35 * x + 0.054 * sin(18.0 * x) + friction) / RATE
+		grit[i] = grain * pressure * env
+		dst[i] += env * pressure * pressure * (0.42 * sin(phase) + 0.23 * sin(phase * 1.619))
+	_band(dst, grit, 187.0, 74.0, 4.6)
+	_band(dst, grit, 586.0, 102.0, 3.6)
+	_band(dst, grit, 1930.0, 400.0, 1.9)
+
+
+func _build_horror() -> void:
+	# Immediate bark and a midrange snarl to carry through combat and distance.
+	var s := _buffer(0.64)
+	_throat(s, 0.47, 71.0, 58.0, 535.0, 1.24)
+	_noise(s, 1.63, 0.14, 0.68)
+	_tone(s, 81.0, 0.81, 0.26, 152.0, 0.023)
+	_reflect(s, 0.073, 0.2)
+	_store("warn", s, -4.5, 0.115)
+
+	s = _buffer(1.74)
+	_metal(s, 186.0, 0.49, 0.37)
+	_drag(s, 1.19, 1070.0)
+	_metal(s, 134.0, 0.54, 0.49, 1.16)
+	_reflect(s, 0.048, 0.38)
+	_store("scratch", s, -6.5, 0.11)
+
+	s = _buffer(1.69)
+	var air := _buffer(1.69)
+	_noise(air, 1.6, 0.42, 0.57, 0.18)
+	_noise(air, 2.05, 1.06, 0.38, 0.12, 0.49)
+	_band(s, air, 451.0, 226.0, 2.23)
+	_band(s, air, 1327.0, 347.0, 1.64)
+	_noise(s, 0.53, 0.85, 0.84, 0.19, 0.41)
+	for delay: float in [0.028, 0.189, 0.212, 0.483, 0.591, 0.67, 0.711, 0.905]:
+		_tone(s, _rng.randf_range(126.0, 269.0), 0.29, 0.064, 408.0, 0.009, 0.002, delay)
+		_noise(s, 0.63, 0.047, 0.66, 0.002, delay)
+	_store("breath", s, -6.0, 0.095)
+
+	s = _buffer(1.92)
+	_noise(s, 2.11, 0.14, 0.59)
+	_metal(s, 149.0, 0.91, 0.46)
+	_tone(s, 47.0, 1.81, 0.53, 166.0, 0.019, 0.001, 0.044)
+	_tone(s, 26.0, 0.87, 1.67, 101.0, 0.54, 0.097)
+	_tone(s, 79.0, 0.48, 1.47, 302.0, 0.53, 0.092)
+	_tone(s, 136.0, 0.19, 1.14, 817.0, 0.41, 0.043)
+	_reflect(s, 0.132, 0.28)
+	_store("trip", s, -4.0, 0.024)
+
+	s = _buffer(2.31)
+	_throat(s, 0.73, 241.0, 375.0, 832.0, 0.85)
+	_tone(s, 366.0, 0.36, 0.77, 562.0, 0.42, 0.21)
+	_reflect(s, 0.109, 0.37)
+	_reflect(s, 0.347, 0.48)
+	_store("shriek", s, -7.5, 0.105)
+
+
+# Separate, unlocated sounds for the building itself. Scripted cues stay local.
+func _build_echoes() -> void:
+	var s := _buffer(3.68)
+	_metal(s, 103.0, 0.78, 2.32)
+	_noise(s, 1.96, 0.48, 0.16)
+	_metal(s, 181.0, 0.38, 1.2, 0.558)
+	_metal(s, 173.0, 0.21, 0.97, 0.749)
+	_reflect(s, 0.236, 0.47)
+	_echoes.append(_wav(s))
+
+	s = _buffer(4.18)
+	_drag(s, 2.34, 462.0)
+	_tone(s, 139.0, 0.49, 2.7, -37.0, 0.83, 1.11)
+	_reflect(s, 0.191, 0.52)
+	_echoes.append(_wav(s))
+
+	s = _buffer(3.87)
+	_throat(s, 2.27, 88.0, 33.0, 329.0, 0.68)
+	_tone(s, 79.0, 0.43, 2.62, 34.0, 0.83, 0.77)
+	_reflect(s, 0.287, 0.46)
+	_echoes.append(_wav(s))
+
+	s = _buffer(4.7)
+	_noise(s, 2.21, 2.34, 0.083, 1.32)
+	_tone(s, 338.0, 0.29, 2.58, -116.0, 0.98, 1.54)
+	_tone(s, 342.0, 0.25, 2.83, -98.0, 1.19, 1.47)
+	_metal(s, 78.0, 0.68, 1.92, 1.93)
+	_reflect(s, 0.319, 0.38)
+	_echoes.append(_wav(s))
 
 
 func _ambience() -> AudioStreamWAV:
-	# Six bars against the four-bar score. Integer cycle counts keep the drone seamless.
-	var left := _buffer(12.0)
-	var right := _buffer(12.0)
+	# Integer cycles close the seam. Shared sub pressure, drifting stereo air.
+	var left := _buffer(13.0, DRONE_RATE)
+	var right := _buffer(13.0, DRONE_RATE)
 	var angle := TAU / left.size()
+	var draft := 0.0
 	for i in left.size():
 		var t := i * angle
-		var motor := 0.28 * sin(660.0 * t) + 0.13 * sin(663.0 * t)
-		var whine := 0.09 * sin(989.0 * t + 0.8 * sin(3.0 * t))
-		left[i] = motor + whine + 0.073 * sin(1321.0 * t)
-		right[i] = motor + whine + 0.073 * sin(1319.0 * t)
-	var vent := _buffer(4.7)
-	_noise(vent, 0.81, 3.45, 0.047, 0.87)
-	_noise(vent, 0.129, 2.8, 0.48, 1.24)
-	_stamp(left, vent, 7 * TICK)
-	_stamp(right, vent, 11 * TICK, 0.74)
-	_stamp(right, vent, 65 * TICK)
-	_stamp(left, vent, 68 * TICK, 0.57)
-	var anvil := _buffer(2.6)
-	_metal(anvil, 155.56, 0.26, 2.12)
-	_noise(anvil, 0.84, 0.41, 0.24)
-	for beat: int in [29, 34, 88]:
-		var gain := 0.48 if beat == 34 else 1.0
-		_stamp(right, anvil, beat * TICK, gain)
-		_stamp(left, anvil, beat * TICK + 509, gain * 0.73)
-		_stamp(left, anvil, (beat + 3) * TICK, gain * 0.34)
-	return _wav(left, true, right)
+		draft += 0.11 * (_rng.randf_range(-1.0, 1.0) - draft)
+		var drift := sin(t) * sin(2.0 * t + 0.8)
+		var floor_hum := 0.117 * sin(548.0 * t + drift) + 0.079 * sin(551.0 * t)
+		var air := 0.095 * draft * sin(t) + 0.033 * sin(1111.0 * t + 3.0 * drift)
+		left[i] = floor_hum + air + 0.027 * sin(1458.0 * t)
+		right[i] = floor_hum + air + 0.027 * sin(1457.0 * t + 0.6)
+	return _wav(left, DRONE_RATE, right)
 
 
-func _percussion() -> AudioStreamWAV:
-	var track := _buffer(8.0)
-	var kick := _buffer(0.38)
-	_tone(kick, 51.0, 2.35, 0.31, 159.0, 0.022)
-	_noise(kick, 1.62, 0.042, 0.72)
-	var snare := _buffer(0.4)
-	_noise(snare, 1.7, 0.26, 0.87)
-	_tone(snare, 171.0, 0.8, 0.17, 72.0, 0.014)
-	_metal(snare, 422.0, 0.24, 0.32, 0.012)
-	var chain := _buffer(0.15)
-	_noise(chain, 0.64, 0.092, 0.98)
-	_metal(chain, 1844.0, 0.19, 0.094)
-	for tick: int in [0, 3, 6, 10, 14, 16, 19, 22, 24, 27, 30, 32, 35, 38, 42, 46, 48, 51, 54, 56, 59, 62, 63]:
-		_stamp(track, kick, tick * TICK)
-	for tick in range(4, 64, 8):
-		_stamp(track, snare, tick * TICK)
-		_stamp(track, snare, (tick + 3) * TICK, 0.19)
-	for tick in range(0, 64, 2):
-		_stamp(track, chain, tick * TICK, 0.45 if tick % 4 == 0 else 0.87)
-	for tick: int in [7, 15, 25, 31, 39, 47, 57, 61, 63]:
-		_stamp(track, chain, tick * TICK, 0.56)
-	return _wav(track, true)
-
-
-func _sequence() -> AudioStreamWAV:
-	var track := _buffer(8.0)
-	var roots := [55.0, 58.27, 77.78, 49.0]
-	var notes: Array[PackedFloat32Array] = []
-	for root: float in roots:
-		var note := _buffer(0.55)
-		_tone(note, root, 1.44, 0.45, 14.0, 0.018, 0.008)
-		_tone(note, root * 2.01, 0.86, 0.38, 39.0, 0.025, 0.006)
-		_tone(note, root * 3.0, 0.63, 0.32, 66.0, 0.028)
-		_tone(note, root * 5.02, 0.49, 0.24, 95.0, 0.022)
-		notes.append(note)
-	var pattern := [0, 0, 1, 0, 2, 0, 0, 3, 1, 0, 0, 0, 1, 2, 0, 3, 0, 1, 3, 2]
-	var offsets := [0, 3, 6, 10, 13]
-	for bar in 4:
-		for i in offsets.size():
-			var tick: int = bar * 16 + offsets[i]
-			var note_index: int = pattern[bar * offsets.size() + i]
-			_stamp(track, notes[note_index], tick * TICK + 390)
-	return _wav(track, true)
+func _tension() -> AudioStreamWAV:
+	# No tempo: an unstable low growl with a slowly bending steel overtone.
+	var track := _buffer(9.7, DRONE_RATE)
+	var angle := TAU / track.size()
+	for i in track.size():
+		var t := i * angle
+		var stress := 0.55 + 0.24 * sin(3.0 * t) + 0.21 * sin(5.0 * t + 0.7)
+		var phase := 489.0 * t + 5.0 * sin(2.0 * t) + 1.1 * sin(13.0 * t)
+		var growl := 0.56 * sin(phase + stress * sin(3.0 * phase)) + 0.32 * sin(494.0 * t)
+		var strain := sin(2177.0 * t + 32.0 * sin(t)) + 0.52 * sin(2199.0 * t)
+		track[i] = growl * (0.44 + stress) + 0.21 * strain * stress * stress
+	return _wav(track, DRONE_RATE)

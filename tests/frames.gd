@@ -11,11 +11,20 @@ func _capture() -> void:
 	await _frame("title")
 	game._set_mode("play")
 	await _frame("airlock")
-	game.run.facility.open_gate(0)
+	game.run.pilot.position = Vector3(0, 0, -1.25)
+	await _frame("outage")
+	game.run.pilot.position = Vector3(0, 0, -4.25)
+	game.run.interact()
+	for i in 100:
+		await physics_frame
+	await _frame("threshold")
 	game.run.pilot.position = Vector3(0, 0, -8.5)
-	game.run.phase = 1
 	game.run.pilot.camera.rotation.x = 0.18
 	await _frame("processing")
+	game.run.facility.set_circuit(1)
+	game.run.pilot.camera.rotation.x = 0.0
+	game.run.pilot.position = Vector3(0.3, 0, -11.7)
+	await _frame("hollow")
 	game._set_mode("pause")
 	await _frame("pause")
 	game._set_mode("play")

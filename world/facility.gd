@@ -4,6 +4,8 @@ const Corridor = preload("res://world/corridor.gd")
 const Hall = preload("res://world/hall.gd")
 const Sanctum = preload("res://world/sanctum.gd")
 const Props = preload("res://world/props.gd")
+const Infestation = preload("res://world/infestation.gd")
+const AMBIENT := Color("899592")
 const GATES := [-6.0, -30.0, -62.0]
 const RELAY := Vector3(-6, 4, -28.9)
 const BREAKER := Vector3(-7, 0, -17)
@@ -25,9 +27,16 @@ func _ready() -> void:
 	_setup_atmosphere()
 	add_child(architecture)
 	add_child(props)
-	for part in rooms:
+	for zone in rooms.size():
+		var part := rooms[zone]
 		add_child(part)
 		part.call("build")
+		var growth := Infestation.new()
+		part.add_child(growth)
+		growth.build(zone)
+	_ground_fog(rooms[0], Vector3(-1.5, 0.09, -1.65), Vector3(4.7, 1.1, 5.5))
+	_ground_fog(rooms[1], Vector3(-2.1, 0.2, -19.0), Vector3(18.0, 1.9, 9.0))
+	_ground_fog(rooms[2], Vector3(0, 0.1, -46), Vector3(22, 2.5, 28))
 	_build_solids()
 	_build_exit()
 	for i in GATES.size():
@@ -57,15 +66,37 @@ func show_rooms(title: bool) -> void:
 	rooms[1].visible = not title and not beyond_checkpoint and open_count >= 1
 	rooms[2].visible = title or beyond_checkpoint or open_count >= 2
 
+func _ground_fog(room: Node3D, at: Vector3, extent: Vector3) -> void:
+	var volume := FogVolume.new()
+	volume.size = extent
+	volume.position = at
+	var vapor := ShaderMaterial.new()
+	vapor.shader = Shader.new()
+	vapor.shader.code = """
+shader_type fog;
+void fog() {
+    vec3 p = WORLD_POSITION;
+    float flow = p.x*1.36 - TIME*0.41 + sin(p.z*1.71+TIME*0.16);
+    float drift = sin(flow) * 0.28 + sin(flow*2.1+p.z*0.76)*0.16;
+    float veil = 1.0 - smoothstep(0.0,1.0,length(UVW*2.0-1.0));
+    DENSITY = 0.29 * veil * (0.55 + drift);
+    ALBEDO = vec3(0.55,0.51,0.45);
+}
+"""
+	volume.material = vapor
+	room.add_child(volume)
+
 func set_circuit(stage: int) -> void:
+	if stage == 1:
+		rooms[1].wake_reactor()
 	for i in beacons.size():
 		var lamp := beacons[i]
 		if i == stage:
-			lamp.light_color = Color("ff8634")
-			lamp.light_energy = 4.5
+			lamp.light_color = Color("ff7430")
+			lamp.light_energy = 2.2
 		elif i < stage:
-			lamp.light_color = Color("3bffdc")
-			lamp.light_energy = 1.8
+			lamp.light_color = Color("8eb7a1")
+			lamp.light_energy = 0.85
 
 func _build_exit() -> void:
 	var field := MeshInstance3D.new()
@@ -151,21 +182,24 @@ func _setup_atmosphere() -> void:
 	world.environment = environment
 	add_child(world)
 	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color("101525")
+	environment.background_color = Color("080809")
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("9bb3cc")
-	environment.ambient_light_energy = 0.38
+	environment.ambient_light_color = AMBIENT
+	environment.ambient_light_energy = 0.115
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.tonemap_exposure = 1.18
-	environment.tonemap_white = 5.5
+	environment.tonemap_exposure = 1.0
+	environment.tonemap_white = 6.4
+	environment.adjustment_enabled = true
+	environment.adjustment_saturation = 0.81
 	environment.glow_enabled = true
-	environment.glow_intensity = 0.56
-	environment.glow_bloom = 0.04
-	environment.volumetric_fog_density = 0.017
+	environment.glow_intensity = 0.38
+	environment.glow_bloom = 0.015
+	environment.volumetric_fog_density = 0.029
+	environment.volumetric_fog_ambient_inject = 0.16
 	environment.volumetric_fog_length = 48.0
-	environment.volumetric_fog_albedo = Color("919fb7")
+	environment.volumetric_fog_albedo = Color("96988f")
 	environment.ssao_radius = 1.25
-	environment.ssao_intensity = 2.1
+	environment.ssao_intensity = 3.2
 	set_quality(grade)
 
 func set_quality(value: int) -> void:
@@ -175,7 +209,7 @@ func set_quality(value: int) -> void:
 	environment.volumetric_fog_enabled = value > 0
 	environment.fog_enabled = value == 0
 	environment.fog_density = 0.009
-	environment.fog_light_color = Color("354354")
+	environment.fog_light_color = Color("1b1918")
 	# Cap internal resolution on high-density Retina screens; keep the HUD native.
 	var viewport := get_viewport()
 	var height := maxf(1, get_window().size.y)

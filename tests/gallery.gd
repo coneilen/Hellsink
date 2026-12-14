@@ -18,13 +18,15 @@ func _setup() -> void:
 	camera.fov = 47
 	var env := Environment.new()
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("718599")
+	env.ambient_light_color = Color("575b54")
+	env.ambient_light_energy = 0.45
 	env.glow_enabled = true
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	camera.environment = env
 	var key := OmniLight3D.new()
 	key.position = Vector3(-1, 2.7, -12)
-	key.light_energy = 4.0
+	key.light_color = Color("cdd5b9")
+	key.light_energy = 2.8
 	key.omni_range = 8.0
 	root.add_child(key)
 	for kind in 3:

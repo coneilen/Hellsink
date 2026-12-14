@@ -10,9 +10,12 @@ var _batches := {}
 var _rotor: Node3D
 var _core_light: OmniLight3D
 var _clock := 0.0
+var _power := 0.0
+var _corrosion := Shader.new()
+var _scale_map := NoiseTexture2D.new()
 
-const COLD := Color(0.65, 0.85, 1.0)
-const FIRE := Color(1.0, 0.32, 0.065)
+const COLD := Color("9cb6ae")
+const FIRE := Color("ff3615")
 const CENTER := Vector3(0, 0, -18)
 
 
@@ -48,15 +51,31 @@ func build() -> void:
 	_frame = Transform3D.IDENTITY
 
 
+func wake_reactor() -> void:
+	create_tween().set_trans(Tween.TRANS_SINE).tween_property(self, "_power", 1.0, 2.3)
+
+
 func _process(delta: float) -> void:
-	if not _rotor:
+	if not visible or not _rotor:
 		return
 	_clock += delta
-	_rotor.rotate_y(delta * 0.24)
-	_core_light.light_energy = 8.5 + 0.48 * sin(4.7 * _clock) + 0.23 * sin(13.4 * _clock)
+	_rotor.rotate_y(delta * (0.065 + 0.54 * _power))
+	var beat := pow(maxf(0, cos(2.5 * _clock)), 9.0) + 0.42 * pow(maxf(0, cos(2.5 * _clock - 0.9)), 14.0)
+	var pressure := 0.38 + 0.52 * _power + 0.26 * beat
+	_core_light.light_energy = 5.5 * pressure
+	_materials.hot.emission_energy_multiplier = 2.6 * pressure
+	_materials.melt.set_shader_parameter("pressure", pressure)
 
 
 func _metal(key: String, color: Color, metallic: float, roughness: float, glow: float = 0.0) -> void:
+	if glow == 0:
+		var worn := ShaderMaterial.new()
+		worn.shader = _corrosion
+		worn.set_shader_parameter("oxide", _scale_map)
+		worn.set_shader_parameter("tint", color)
+		worn.set_shader_parameter("finish", Vector2(metallic, roughness))
+		_materials[key] = worn
+		return
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.metallic = metallic
@@ -69,22 +88,51 @@ func _metal(key: String, color: Color, metallic: float, roughness: float, glow: 
 
 
 func _palette() -> void:
+	var corrosion_noise := FastNoiseLite.new()
+	corrosion_noise.frequency = 0.055
+	corrosion_noise.seed = 715
+	_scale_map.noise = corrosion_noise
+	_scale_map.seamless = true
+	_corrosion.code = """
+shader_type spatial;
+uniform sampler2D oxide : repeat_enable, filter_linear_mipmap;
+uniform vec4 tint : source_color;
+uniform vec2 finish;
+varying vec3 location;
+varying vec3 facing;
+void vertex(){
+    location = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    facing = abs(MODEL_NORMAL_MATRIX * NORMAL);
+}
+void fragment(){
+    vec2 p = facing.y > max(facing.x,facing.z) ? location.xz : (facing.x > facing.z ? location.zy : location.xy);
+    float stain = texture(oxide, p * vec2(0.19,0.026)).r;
+    float grit = texture(oxide, p * 1.65).r;
+    float pits = texture(oxide, p * vec2(0.57,0.93)).r;
+    float rust = smoothstep(0.49,0.68,stain*0.52+grit*0.16+pits*0.32);
+    vec3 enamel = tint.rgb * (0.44+0.56*grit) * (0.42+0.86*pits);
+    ALBEDO = mix(enamel,vec3(0.076,0.018,0.009)*grit,rust);
+    ROUGHNESS = clamp(finish.y + 0.34*(grit-0.45) + rust*0.29,0.14,0.95);
+    METALLIC = finish.x*(1.0-rust*0.8);
+}
+"""
 	_metal("void", Color("0a0e13"), 0.32, 0.62)
 	_metal("iron", Color("202934"), 0.64, 0.37)
-	_metal("blue", Color("364655"), 0.52, 0.34)
-	_metal("plate", Color("495969"), 0.65, 0.29)
+	_metal("blue", Color("403c37"), 0.52, 0.34)
+	_metal("plate", Color("5b5950"), 0.65, 0.29)
 	_metal("rim", Color("84919a"), 0.82, 0.24)
 	_metal("bronze", Color("935032"), 0.76, 0.31)
-	_metal("paint", Color("ec641d"), 0.32, 0.39)
-	_metal("gold", Color("ffad30"), 0.28, 0.38)
-	_metal("bone", Color("ebdfbf"), 0.18, 0.49, 0.13)
-	_metal("white", Color("c3eaff"), 0.1, 0.18, 5.0)
-	_metal("amber", Color("ff690d"), 0.15, 0.23, 4.5)
-	_metal("hot", Color("ffbf47"), 0.1, 0.22, 6.5)
+	_metal("paint", Color("99421e"), 0.32, 0.39)
+	_metal("gold", Color("b68639"), 0.28, 0.38)
+	_metal("bone", Color("b0a686"), 0.18, 0.49)
+	_metal("white", Color("b6cfc0"), 0.1, 0.18, 0.79)
+	_metal("amber", Color("d33113"), 0.15, 0.23, 0.95)
+	_metal("hot", Color("ff5614"), 0.1, 0.22, 1.15)
 	var lava := ShaderMaterial.new()
 	lava.shader = Shader.new()
 	lava.shader.code = """
 shader_type spatial;
+uniform float pressure = 0.38;
 varying vec3 p;
 void vertex() { p = VERTEX; }
 void fragment() {
@@ -93,8 +141,8 @@ void fragment() {
 	float f = sin(17.0*a + 4.0*p.y - t) * 0.21 + sin(27.0*a - 6.0*p.y + t) * 0.13;
 	float flare = 0.55 + f + 0.14*sin(59.0*a + 11.0*p.y - 2.0*t);
 	float heat = clamp(flare - 1.45*p.y*p.y, 0.0, 1.0);
-	ALBEDO = vec3(0.75, 0.06, 0.005);
-	EMISSION = mix(vec3(1.6, 0.045, 0.001), vec3(9.0, 3.7, 0.36), heat*heat);
+	ALBEDO = vec3(0.28, 0.008, 0.001);
+	EMISSION = mix(vec3(0.26, 0.004, 0.001), vec3(8.3, 0.64, 0.032), heat*heat*heat) * pressure;
 }
 """
 	_materials["melt"] = lava
@@ -326,7 +374,7 @@ func _side_wall(side: int) -> void:
 		_box(Vector3(x, 6.96, 0.38), Vector3(3.97, 0.39, 0.84), "iron")
 		_box(Vector3(x, 6.92, 0.808), Vector3(3.78, 0.11, 0.035), "rim")
 		_box(Vector3(x, 6.71, 0.52), Vector3(2.52, 0.1, 0.41), "void")
-		_box(Vector3(x, 6.646, 0.57), Vector3(2.28, 0.042, 0.16), "white")
+		_box(Vector3(x, 6.646, 0.57), Vector3(2.28, 0.042, 0.16), "white" if i == 1 or i == 4 else "iron")
 		_box(Vector3(x, 7.93, 0.86), Vector3(0.32, 2.38, 0.31), "plate", Basis(Vector3.RIGHT, 0.58))
 	for j in 3:
 		var y := 7.46 + j * 0.486
@@ -342,7 +390,8 @@ func _side_wall(side: int) -> void:
 			_box(Vector3(s * (2.07 + k * 0.44), 4.92, 0.16), Vector3(0.23, 1.39, 0.027), "paint", Basis(Vector3.BACK, -s * 0.38))
 	for x: int in [-8, 0, 8]:
 		var elevated := side * x <= 0
-		_light(Vector3(x, 5.78 if elevated else 4.42, 1.93), COLD, 5.6, 8.0, side * x == 8)
+		if x != 0:
+			_light(Vector3(x, 5.78 if elevated else 4.42, 1.93), COLD if elevated else FIRE, 2.65, 6.8, side * x == 8)
 
 
 func _end_wall(back: bool) -> void:
@@ -380,11 +429,11 @@ func _end_wall(back: bool) -> void:
 	_box(Vector3(0, 4.62, 0.36), Vector3(5.36, 0.19, 0.049), "paint")
 	_box(Vector3(0, 8.24, 0.48), Vector3(4.94, 0.17, 0.56), "iron")
 	_box(Vector3(0, 8.132, 0.62), Vector3(4.38, 0.05, 0.17), "white")
-	_light(Vector3(0, 6.9, 2.06), COLD, 4.0, 6.0)
-	_light(Vector3(0, 2.7, 1.44), COLD, 3.3, 5.8)
+	_light(Vector3(0, 6.9, 2.06), COLD, 1.6, 4.5)
+	_light(Vector3(0, 2.7, 1.44), COLD, 1.85, 4.0)
 	if back:
 		for s: int in [-1, 1]:
-			_light(Vector3(s * 6.5, 2.96, 2.78), FIRE, 2.8, 5.0)
+			_light(Vector3(s * 6.5, 2.96, 2.78), FIRE, 1.8, 4.0)
 
 
 func _fan(pos: Vector3) -> void:
@@ -414,7 +463,7 @@ func _ceiling() -> void:
 		for s: int in [-1, 1]:
 			_box(Vector3(s * 5.3, 8.18, z), Vector3(0.85, 0.25, 3.49), "void")
 			for offset: float in [-0.21, 0.21]:
-				_box(Vector3(s * 5.3 + offset, 8.017, z), Vector3(0.126, 0.08, 3.12), "white")
+				_box(Vector3(s * 5.3 + offset, 8.017, z), Vector3(0.126, 0.08, 3.12), "white" if s * z == -6 else "iron")
 			for k in 4:
 				_box(Vector3(s * 5.3, 7.969, z + (k - 1.5) * 0.9), Vector3(0.87, 0.04, 0.044), "plate")
 	for s: int in [-1, 1]:
@@ -428,8 +477,15 @@ func _ceiling() -> void:
 		for j in 2:
 			var x := s * (1.12 + j * 0.78)
 			_pipe(Vector3(x, 8.57, -12), Vector3(x, 8.57, 12), 0.31, "bronze" if j == 0 else "plate")
-		for z: int in [-7, 7]:
-			_light(Vector3(s * 5.3, 7.53, z), COLD, 5.2, 9.6)
+		var shaft := SpotLight3D.new()
+		shaft.position = CENTER + Vector3(s * 5.3, 7.62, -s * 6.0)
+		shaft.basis = Basis.looking_at(Vector3(s * 0.25, -1, 0.1), Vector3.UP)
+		shaft.light_color = COLD
+		shaft.light_energy = 10.0
+		shaft.light_volumetric_fog_energy = 1.4
+		shaft.spot_angle = 19.0
+		shaft.spot_range = 12.0
+		add_child(shaft)
 
 
 func _reactor() -> void:
@@ -481,9 +537,9 @@ func _reactor() -> void:
 				previous = point
 		_pipe(Vector3(0, 7.67, 3.12), Vector3(0, 8.92, 4.61), 0.146, "plate")
 		if i % 6 == 0:
-			_light(Vector3(0, 5.96, 3.44), FIRE, 4.6, 6.9)
+			_light(Vector3(0, 5.96, 3.44), FIRE, 1.75, 4.0)
 	_frame = Transform3D(Basis.IDENTITY, CENTER)
-	_core_light = _light(Vector3(0, 3.44, 0), Color(1.0, 0.44, 0.105), 8.5, 9.0, true)
+	_core_light = _light(Vector3(0, 3.44, 0), FIRE, 2.3, 7.5, true)
 
 
 func _impeller() -> void:

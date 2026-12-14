@@ -27,6 +27,13 @@ func _ready() -> void:
 		checkpoint = config.get_value("mission", "checkpoint", {})
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	var film := ColorRect.new()
+	var stock := ShaderMaterial.new()
+	stock.shader = preload("res://ui/film.gdshader")
+	film.material = stock
+	film.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(film)
+	film.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(map)

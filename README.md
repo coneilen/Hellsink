@@ -2,6 +2,12 @@
 
 An original first-person horror game for Apple Silicon, built with Godot 4.8, GDScript and the Forward+ Metal renderer. Restore power in Processing, follow the service duct into the abandoned laboratories, lift quarantine, and find the source of the sound beneath the facility.
 
+**[Download the full playthrough (MP4 · 6:00 · 496 MB)](https://github.com/coneilen/Hellsink/releases/download/v0.7.0/HELLSINK-Dead-Shift.mp4)** · **[Mac preview and release notes](https://github.com/coneilen/Hellsink/releases/tag/v0.7.0)**
+
+The video follows one uninterrupted automated run with 12 chapters and optional English walkthrough notes. Combat plays at 65% speed for viewing.
+
+The [Apple Silicon build](https://github.com/coneilen/Hellsink/releases/download/v0.7.0/HELLSINK-0.7.0-macOS-arm64.zip) requires macOS 14 or later. This preview is Developer ID signed but not Apple-notarized, so Gatekeeper may block it from opening.
+
 ![The suspended reactor in Processing](docs/processing.jpg)
 
 | Arrival airlock | The breach |

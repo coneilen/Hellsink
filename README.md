@@ -6,7 +6,7 @@ An original first-person horror game for Apple Silicon, built with Godot 4.8, GD
 
 The video follows one uninterrupted automated run with 12 chapters and optional English walkthrough notes. Combat plays at 65% speed for viewing.
 
-The [Apple Silicon build](https://github.com/coneilen/Hellsink/releases/download/v0.7.0/HELLSINK-0.7.0-macOS-arm64.zip) requires macOS 14 or later. This preview is Developer ID signed but not Apple-notarized, so Gatekeeper may block it from opening.
+The [Apple Silicon build](https://github.com/coneilen/Hellsink/releases/download/v0.7.0/HELLSINK-0.7.0-macOS-arm64.zip) requires macOS 14 or later. It is signed with Developer ID and notarized by Apple. Unzip the download and move `HELLSINK.app` to Applications.
 
 ![The suspended reactor in Processing](docs/processing.jpg)
 
